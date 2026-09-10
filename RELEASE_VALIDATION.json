@@ -1,0 +1,951 @@
+{
+  "project": "Selective Actionability Assurance",
+  "version": "0.3.4",
+  "status": "PUBLICATION_READY_SOURCE",
+  "validated_source_digest": "07e13c146ff0d2d182eea92adc14b344981eae2b56a440e4d8491c00891f6e52",
+  "validation_environment": {
+    "python": "3.13.5 (main, Jul 15 2026, 20:25:40) [GCC 14.2.0]",
+    "platform": "linux",
+    "cuda_probe": {
+      "requested_backend": "auto",
+      "backend": "cpu",
+      "cuda_available": false,
+      "device": "cpu",
+      "device_name": "CPU",
+      "total_memory_bytes": 0,
+      "torch_version": "2.10.0+cpu",
+      "cuda_version": null,
+      "dtype": "float64",
+      "min_batch_size": 256,
+      "max_batch_size": 16384,
+      "deterministic": true,
+      "strict_deterministic": false,
+      "allow_cpu_fallback": true,
+      "fallback_reason": null
+    }
+  },
+  "pytest_passed": 181,
+  "math_selfcheck_passed": 37,
+  "math_selfcheck_total": 37,
+  "checks": [
+    {
+      "name": "source_tree_clean",
+      "status": "PASS",
+      "forbidden": []
+    },
+    {
+      "name": "isolated_validation_bundles",
+      "status": "PASS",
+      "smoke_returncode": 0,
+      "static_returncode": 0,
+      "error": null
+    },
+    {
+      "name": "fresh_demo",
+      "status": "PASS",
+      "evidence": {
+        "name": "fresh_demo",
+        "returncode": 0,
+        "seconds": 3.589672803878784,
+        "status": "PASS",
+        "stdout_log": "/tmp/saa-v034-release-fgd_w9pr/smokes/runner_logs/fresh_demo.stdout.log",
+        "stderr_log": "/tmp/saa-v034-release-fgd_w9pr/smokes/runner_logs/fresh_demo.stderr.log"
+      }
+    },
+    {
+      "name": "full_protocol_smoke",
+      "status": "PASS",
+      "evidence": {
+        "name": "full_protocol_smoke",
+        "returncode": 0,
+        "seconds": 8.052807092666626,
+        "status": "PASS",
+        "stdout_log": "/tmp/saa-v034-release-fgd_w9pr/smokes/runner_logs/full_protocol_smoke.stdout.log",
+        "stderr_log": "/tmp/saa-v034-release-fgd_w9pr/smokes/runner_logs/full_protocol_smoke.stderr.log"
+      }
+    },
+    {
+      "name": "positive_release",
+      "status": "PASS",
+      "evidence": {
+        "name": "positive_release",
+        "returncode": 0,
+        "seconds": 4.381450176239014,
+        "status": "PASS",
+        "stdout_log": "/tmp/saa-v034-release-fgd_w9pr/smokes/runner_logs/positive_release.stdout.log",
+        "stderr_log": "/tmp/saa-v034-release-fgd_w9pr/smokes/runner_logs/positive_release.stderr.log"
+      }
+    },
+    {
+      "name": "compileall",
+      "status": "PASS",
+      "evidence": {
+        "status": "PASS"
+      }
+    },
+    {
+      "name": "wheel_build",
+      "status": "PASS",
+      "evidence": {
+        "status": "PASS",
+        "returncode": 0,
+        "wheels": [
+          "selective_actionability_assurance-0.3.4-py3-none-any.whl"
+        ],
+        "log": "Processing /mnt/data/saa_v034_work\n  Preparing metadata (pyproject.toml): started\n  Preparing metadata (pyproject.toml): finished with status 'done'\nBuilding wheels for collected packages: selective-actionability-assurance\n  Building wheel for selective-actionability-assurance (pyproject.toml): started\n  Building wheel for selective-actionability-assurance (pyproject.toml): finished with status 'done'\n  Created wheel for selective-actionability-assurance: filename=selective_actionability_assurance-0.3.4-py3-none-any.whl size=91874 sha256=365291275dd7c337150402b0e2257840de004416180fc4ec993315d79070b550\n  Stored in directory: /tmp/pip-ephem-wheel-cache-1ey4o_lw/wheels/86/1f/cd/6ad3c93a4db6b4b0a7325e6c426579451cd72790eda680d246\nSuccessfully built selective-actionability-assurance\n"
+      }
+    },
+    {
+      "name": "unit_and_math_pytest",
+      "status": "PASS",
+      "evidence": {
+        "status": "PASS",
+        "returncode": 0,
+        "output": "........................................................................ [ 39%]\n........................................................................ [ 79%]\n.....................................                                    [100%]\n181 passed, 2 deselected in 10.15s\n"
+      }
+    },
+    {
+      "name": "integration_pytest",
+      "status": "PASS",
+      "evidence": {
+        "status": "PASS",
+        "returncode": 0,
+        "output": "..                                                                       [100%]\n2 passed, 181 deselected in 4.98s\n"
+      }
+    },
+    {
+      "name": "math_selfcheck",
+      "status": "PASS",
+      "evidence": {
+        "status": "PASS",
+        "returncode": 0,
+        "payload": {
+          "status": "PASS",
+          "passed": 37,
+          "total": 37,
+          "checks": [
+            {
+              "name": "credit_scm:abduction",
+              "status": "PASS",
+              "detail": ""
+            },
+            {
+              "name": "credit_scm:identity_cf",
+              "status": "PASS",
+              "detail": ""
+            },
+            {
+              "name": "employment_scm:abduction",
+              "status": "PASS",
+              "detail": ""
+            },
+            {
+              "name": "employment_scm:identity_cf",
+              "status": "PASS",
+              "detail": ""
+            },
+            {
+              "name": "administrative_scm:abduction",
+              "status": "PASS",
+              "detail": ""
+            },
+            {
+              "name": "administrative_scm:identity_cf",
+              "status": "PASS",
+              "detail": ""
+            },
+            {
+              "name": "education_scm:abduction",
+              "status": "PASS",
+              "detail": ""
+            },
+            {
+              "name": "education_scm:identity_cf",
+              "status": "PASS",
+              "detail": ""
+            },
+            {
+              "name": "housing_scm:abduction",
+              "status": "PASS",
+              "detail": ""
+            },
+            {
+              "name": "housing_scm:identity_cf",
+              "status": "PASS",
+              "detail": ""
+            },
+            {
+              "name": "mobility_scm:abduction",
+              "status": "PASS",
+              "detail": ""
+            },
+            {
+              "name": "mobility_scm:identity_cf",
+              "status": "PASS",
+              "detail": ""
+            },
+            {
+              "name": "clopper_pearson_zero_failure_closed_form",
+              "status": "PASS",
+              "detail": ""
+            },
+            {
+              "name": "max_coverage_certified_threshold",
+              "status": "PASS",
+              "detail": ""
+            },
+            {
+              "name": "certificate_candidate_count",
+              "status": "PASS",
+              "detail": ""
+            },
+            {
+              "name": "selective_metric_closed_form",
+              "status": "PASS",
+              "detail": ""
+            },
+            {
+              "name": "zero_release_narr_undefined",
+              "status": "PASS",
+              "detail": ""
+            },
+            {
+              "name": "zero_release_failure_reduction_undefined",
+              "status": "PASS",
+              "detail": ""
+            },
+            {
+              "name": "five_way_no_leakage",
+              "status": "PASS",
+              "detail": ""
+            },
+            {
+              "name": "six_block_minimum_p",
+              "status": "PASS",
+              "detail": ""
+            },
+            {
+              "name": "holm_bounds",
+              "status": "PASS",
+              "detail": ""
+            },
+            {
+              "name": "direct_action_single_coordinate",
+              "status": "PASS",
+              "detail": ""
+            },
+            {
+              "name": "causal_descendants_not_priced_as_actions",
+              "status": "PASS",
+              "detail": ""
+            },
+            {
+              "name": "explicit_action_causal_consistency",
+              "status": "PASS",
+              "detail": ""
+            },
+            {
+              "name": "plausibility_unit_invariance",
+              "status": "PASS",
+              "detail": "0.4600224692521554 vs 0.46002246925215545"
+            },
+            {
+              "name": "aurc_ranking_direction",
+              "status": "PASS",
+              "detail": ""
+            },
+            {
+              "name": "breast_cancer_real:no_bootstrap_oversampling",
+              "status": "PASS",
+              "detail": ""
+            },
+            {
+              "name": "wine_real:no_bootstrap_oversampling",
+              "status": "PASS",
+              "detail": ""
+            },
+            {
+              "name": "iris_real:no_bootstrap_oversampling",
+              "status": "PASS",
+              "detail": ""
+            },
+            {
+              "name": "diabetes_binarized_real:no_bootstrap_oversampling",
+              "status": "PASS",
+              "detail": ""
+            },
+            {
+              "name": "simultaneous_control_seeded_stress",
+              "status": "PASS",
+              "detail": "false-certification frequency=0.0000"
+            },
+            {
+              "name": "vectorized_scm_matches_scalar",
+              "status": "PASS",
+              "detail": ""
+            },
+            {
+              "name": "vectorized_scm_validity_matches_scalar",
+              "status": "PASS",
+              "detail": ""
+            },
+            {
+              "name": "aurc_all_actionable_zero",
+              "status": "PASS",
+              "detail": ""
+            },
+            {
+              "name": "aurc_all_failure_one",
+              "status": "PASS",
+              "detail": ""
+            },
+            {
+              "name": "publication_full_exactly_30_seeds",
+              "status": "PASS",
+              "detail": ""
+            },
+            {
+              "name": "reachml_worst_case_step_bounds_cover_context",
+              "status": "PASS",
+              "detail": ""
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "cuda_probe",
+      "status": "PASS",
+      "evidence": {
+        "status": "PASS",
+        "payload": {
+          "requested_backend": "auto",
+          "backend": "cpu",
+          "cuda_available": false,
+          "device": "cpu",
+          "device_name": "CPU",
+          "total_memory_bytes": 0,
+          "torch_version": "2.10.0+cpu",
+          "cuda_version": null,
+          "dtype": "float64",
+          "min_batch_size": 256,
+          "max_batch_size": 16384,
+          "deterministic": true,
+          "strict_deterministic": false,
+          "allow_cpu_fallback": true,
+          "fallback_reason": null
+        }
+      }
+    },
+    {
+      "name": "source_publication_preflight",
+      "returncode": 0,
+      "seconds": 0.010313034057617188,
+      "stdout": "{\"status\": \"SOURCE_PUBLICATION_READY\", \"requirements\": \"configs/publication_requirements.yaml\", \"dependency_lock\": \"configs/publication_dependency_lock.yaml\", \"primary_domain_manifest\": \"configs/primary_domains_manifest.yaml\", \"reachml\": {\"version\": \"0.2.0a1\", \"repository\": \"https://github.com/ustunb/reachml\", \"revision\": \"d8cf19f9ce098446acda27b5f10b3faaeb25c5b9\", \"wheel_sha256\": \"04e38fde936097462a93a8d04d8986adafb3b47f3f16414ac7c189f25f523675\"}, \"primary_target_kinds\": [\"interaction\", \"linear\", \"oscillatory\", \"piecewise\", \"quadratic\", \"threshold\"], \"protocol_cost\": {\"domain_blocks\": 900, \"generator_blocks\": 5400, \"base_candidate_recourses\": 2160000, \"shift_candidate_recourses\": 1080000, \"total_candidate_recourses\": 3240000, \"oracle_counterfactual_evaluations\": 414720000, \"robustness_counterfactual_evaluations\": 103680000, \"approximate_generator_objective_evaluations\": 139320000}, \"icarma_status\": {\"paper\": \"Budde et al., From Universal to Individualized Actionability: Revisiting Personalization in Algorithmic Recourse, FAccT 2026\", \"implementation_status\": \"paper_objective_reproduction_not_official_code\", \"official_public_code_status_at_review_cutoff\": \"no_official_repository_link_identified\", \"prohibition\": \"never_label_paper_reproduction_as_official_icarma\"}}",
+      "stderr": "",
+      "status": "PASS",
+      "value": {
+        "status": "SOURCE_PUBLICATION_READY",
+        "requirements": "configs/publication_requirements.yaml",
+        "dependency_lock": "configs/publication_dependency_lock.yaml",
+        "primary_domain_manifest": "configs/primary_domains_manifest.yaml",
+        "reachml": {
+          "version": "0.2.0a1",
+          "repository": "https://github.com/ustunb/reachml",
+          "revision": "d8cf19f9ce098446acda27b5f10b3faaeb25c5b9",
+          "wheel_sha256": "04e38fde936097462a93a8d04d8986adafb3b47f3f16414ac7c189f25f523675"
+        },
+        "primary_target_kinds": [
+          "interaction",
+          "linear",
+          "oscillatory",
+          "piecewise",
+          "quadratic",
+          "threshold"
+        ],
+        "protocol_cost": {
+          "domain_blocks": 900,
+          "generator_blocks": 5400,
+          "base_candidate_recourses": 2160000,
+          "shift_candidate_recourses": 1080000,
+          "total_candidate_recourses": 3240000,
+          "oracle_counterfactual_evaluations": 414720000,
+          "robustness_counterfactual_evaluations": 103680000,
+          "approximate_generator_objective_evaluations": 139320000
+        },
+        "icarma_status": {
+          "paper": "Budde et al., From Universal to Individualized Actionability: Revisiting Personalization in Algorithmic Recourse, FAccT 2026",
+          "implementation_status": "paper_objective_reproduction_not_official_code",
+          "official_public_code_status_at_review_cutoff": "no_official_repository_link_identified",
+          "prohibition": "never_label_paper_reproduction_as_official_icarma"
+        }
+      }
+    },
+    {
+      "name": "protocol_cost_budget",
+      "returncode": 0,
+      "seconds": 2.9087066650390625e-05,
+      "stdout": "{\"domain_blocks\": 900, \"generator_blocks\": 5400, \"base_candidate_recourses\": 2160000, \"shift_candidate_recourses\": 1080000, \"total_candidate_recourses\": 3240000, \"oracle_counterfactual_evaluations\": 414720000, \"robustness_counterfactual_evaluations\": 103680000, \"approximate_generator_objective_evaluations\": 139320000}",
+      "stderr": "",
+      "status": "PASS",
+      "value": {
+        "domain_blocks": 900,
+        "generator_blocks": 5400,
+        "base_candidate_recourses": 2160000,
+        "shift_candidate_recourses": 1080000,
+        "total_candidate_recourses": 3240000,
+        "oracle_counterfactual_evaluations": 414720000,
+        "robustness_counterfactual_evaluations": 103680000,
+        "approximate_generator_objective_evaluations": 139320000
+      }
+    },
+    {
+      "name": "dynamic_semantic_audit",
+      "returncode": 0,
+      "seconds": 0.26519155502319336,
+      "stdout": "{\"status\": \"PASS\", \"passed\": 80, \"total\": 80, \"completion_percent\": 100.0, \"requirements\": [{\"requirement_id\": \"R001\", \"description\": \"Core scientific modules and mathematical tests exist\", \"passed\": true, \"evidence\": \"missing=[]\"}, {\"requirement_id\": \"R002\", \"description\": \"No scientific import from Dependable XAI v0.4.7\", \"passed\": true, \"evidence\": \"[]\"}, {\"requirement_id\": \"R003\", \"description\": \"Zero-release conditional NARR is undefined, not zero\", \"passed\": true, \"evidence\": \"nan\"}, {\"requirement_id\": \"R004\", \"description\": \"Transparent internal adaptations of published gate concepts are implemented\", \"passed\": true, \"evidence\": \"['candidate_verification_control', 'cost', 'distance', 'execution_robustness_control', 'feature_responsiveness_adapted_iclr2025', 'predictive_uncertainty', 'random', 'reachable_set_verification_adapted_iclr2024']\"}, {\"requirement_id\": \"R005\", \"description\": \"Gate certification is generator-specific\", \"passed\": true, \"evidence\": \"pipeline certification_unit\"}, {\"requirement_id\": \"R006\", \"description\": \"Pooled gate-cal certificate path was removed\", \"passed\": true, \"evidence\": \"no pooled X_gc\"}, {\"requirement_id\": \"R007\", \"description\": \"Ablation includes full SAA reference\", \"passed\": true, \"evidence\": \"SAA_full\"}, {\"requirement_id\": \"R008\", \"description\": \"OOD/shift is integrated into the execution pipeline\", \"passed\": true, \"evidence\": \"shift output + guarantee disclaimer\"}, {\"requirement_id\": \"R009\", \"description\": \"Subgroup heterogeneity is integrated into pipeline\", \"passed\": true, \"evidence\": \"subgroup output\"}, {\"requirement_id\": \"R010\", \"description\": \"Cross-generator test fits risk model without held-out generator and target-calibrates its gate\", \"passed\": true, \"evidence\": \"explicit transfer mode\"}, {\"requirement_id\": \"R011\", \"description\": \"FULL has at least six distinct pre-specified primary synthetic-SCM benchmark blocks\", \"passed\": true, \"evidence\": \"['credit_scm', 'employment_scm', 'administrative_scm', 'education_scm', 'housing_scm', 'mobility_scm']\"}, {\"requirement_id\": \"R012\", \"description\": \"FULL contains an empirical real-distribution stress arm\", \"passed\": true, \"evidence\": \"['credit_scm', 'employment_scm', 'administrative_scm', 'education_scm', 'housing_scm', 'mobility_scm', 'breast_cancer_real', 'wine_real', 'iris_real', 'diabetes_binarized_real']\"}, {\"requirement_id\": \"R013\", \"description\": \"FULL pre-specifies distribution-shift stress levels\", \"passed\": true, \"evidence\": \"[0.25, 0.5]\"}, {\"requirement_id\": \"R014\", \"description\": \"Primary inferential resolution can reach p<0.05\", \"passed\": true, \"evidence\": \"0.015625\"}, {\"requirement_id\": \"R015\", \"description\": \"Primary alpha is pre-specified and belongs to risk budgets\", \"passed\": true, \"evidence\": \"0.05\"}, {\"requirement_id\": \"R016\", \"description\": \"Threshold candidates are fixed from generator-specific risk-cal before gate-cal\", \"passed\": true, \"evidence\": \"generator-specific risk-cal threshold grid\"}, {\"requirement_id\": \"R017\", \"description\": \"Risk model/calibrator and gate certificate use distinct splits\", \"passed\": true, \"evidence\": \"five-way flow\"}, {\"requirement_id\": \"R018\", \"description\": \"Finite-sample controller documents iid assumption\", \"passed\": true, \"evidence\": \"risk-control docstring\"}, {\"requirement_id\": \"R019\", \"description\": \"Official paper adapter requires immutable provenance\", \"passed\": true, \"evidence\": \"paper/repository/revision\"}, {\"requirement_id\": \"R020\", \"description\": \"Reference generators are not mislabeled as exact paper implementations\", \"passed\": true, \"evidence\": \"transparent labeling\"}, {\"requirement_id\": \"R021\", \"description\": \"Holm multiplicity correction is implemented for confirmatory comparisons\", \"passed\": true, \"evidence\": \"Holm\"}, {\"requirement_id\": \"R022\", \"description\": \"Dataset/domain remains the inferential block\", \"passed\": true, \"evidence\": \"dataset block\"}, {\"requirement_id\": \"R023\", \"description\": \"CPU/CUDA execution is described as GPU-first hybrid, not GPU-only\", \"passed\": true, \"evidence\": \"runtime scope\"}, {\"requirement_id\": \"R024\", \"description\": \"Crash-safe persistence occurs before checkpoint completion\", \"passed\": true, \"evidence\": \"persist then checkpoint\"}, {\"requirement_id\": \"R025\", \"description\": \"Published baseline status is emitted\", \"passed\": true, \"evidence\": \"baseline provenance table\"}, {\"requirement_id\": \"R026\", \"description\": \"Candidate representation separates direct interventions from downstream state changes\", \"passed\": true, \"evidence\": \"CandidateRecourse action/state separation\"}, {\"requirement_id\": \"R027\", \"description\": \"Oracle labels are not constructed by importing the evidence module\", \"passed\": true, \"evidence\": \"oracle/evidence module separation\"}, {\"requirement_id\": \"R028\", \"description\": \"Plausibility geometry is feature-scale normalized using reference-train statistics\", \"passed\": true, \"evidence\": \"scale-normalized neighborhood geometry\"}, {\"requirement_id\": \"R029\", \"description\": \"Resume is bound to a scientific configuration fingerprint\", \"passed\": true, \"evidence\": \"fingerprint-guarded resume\"}, {\"requirement_id\": \"R030\", \"description\": \"Resume repairs incomplete alpha artifacts instead of trusting checkpoint presence alone\", \"passed\": true, \"evidence\": \"checkpoint/artifact consistency\"}, {\"requirement_id\": \"R031\", \"description\": \"Causal reference generators price the explicit intervention rather than descendant state changes\", \"passed\": true, \"evidence\": \"explicit causal action in search objective\"}, {\"requirement_id\": \"R032\", \"description\": \"Subgroup output is labelled as a diagnostic stratum rather than a protected-group fairness claim\", \"passed\": true, \"evidence\": \"diagnostic stratum label\"}, {\"requirement_id\": \"R033\", \"description\": \"Certificate output declares confidence and threshold-selection scope\", \"passed\": true, \"evidence\": \"explicit certificate scope\"}, {\"requirement_id\": \"R034\", \"description\": \"Fresh execution deletes only a sentinel-owned output root\", \"passed\": true, \"evidence\": \"sentinel-owned fresh-run isolation\"}, {\"requirement_id\": \"R035\", \"description\": \"Real-distribution structural proxy is refit from predictor-train after splitting\", \"passed\": true, \"evidence\": \"predictor-train-only proxy fit\"}, {\"requirement_id\": \"R036\", \"description\": \"Runtime provider can distinguish CUDA success from CPU prediction fallback\", \"passed\": true, \"evidence\": \"provider-level fallback provenance\"}, {\"requirement_id\": \"R037\", \"description\": \"Exact external gate methods have a strict pinned-provenance adapter\", \"passed\": true, \"evidence\": \"official gate plugin contract\"}, {\"requirement_id\": \"R038\", \"description\": \"Release-all threshold is finite and score-range agnostic\", \"passed\": true, \"evidence\": \"max finite boundary\"}, {\"requirement_id\": \"R039\", \"description\": \"Risk controller rejects non-finite scores and thresholds\", \"passed\": true, \"evidence\": \"finite input contract\"}, {\"requirement_id\": \"R040\", \"description\": \"Explicit CPU backend does not require Torch initialization\", \"passed\": true, \"evidence\": \"CPU fast path\"}, {\"requirement_id\": \"R041\", \"description\": \"Heavy end-to-end tests are marked for isolated execution\", \"passed\": true, \"evidence\": \"isolated integration tests\"}, {\"requirement_id\": \"R042\", \"description\": \"Published-method integration is locked by explicit publication requirements and immutable dependency metadata\", \"passed\": true, \"evidence\": \"strict publication integration requirements/lock\"}, {\"requirement_id\": \"R043\", \"description\": \"Real-distribution arm is explicitly stress-only\", \"passed\": true, \"evidence\": \"stress-only semantics\"}, {\"requirement_id\": \"R044\", \"description\": \"FULL passes the source publication contract preflight\", \"passed\": true, \"evidence\": \"{'status': 'SOURCE_PUBLICATION_READY', 'requirements': 'configs/publication_requirements.yaml', 'dependency_lock': 'configs/publication_dependency_lock.yaml', 'primary_domain_manifest': 'configs/primary_domains_manifest.yaml', 'reachml': {'version': '0.2.0a1', 'repository': 'https://github.com/ustunb/reachml', 'revision': 'd8cf19f9ce098446acda27b5f10b3faaeb25c5b9', 'wheel_sha256': '04e38fde936097462a93a8d04d8986adafb3b47f3f16414ac7c189f25f523675'}, 'primary_target_kinds': ['interaction', 'linear', 'oscillatory', 'piecewise', 'quadratic', 'threshold'], 'protocol_cost': {'domain_blocks': 900, 'generator_blocks': 5400, 'base_candidate_recourses': 2160000, 'shift_candidate_recourses': 1080000, 'total_candidate_recourses': 3240000, 'oracle_counterfactual_evaluations': 414720000, 'robustness_counterfactual_evaluations': 103680000, 'approximate_generator_objective_evaluations': 139320000}, 'icarma_status': {'paper': 'Budde et al., From Universal to Individualized Actionability: Revisiting Personalization in Algorithmic Recourse, FAccT 2026', 'implementation_status': 'paper_objective_reproduction_not_official_code', 'official_public_code_status_at_review_cutoff': 'no_official_repository_link_identified', 'prohibition': 'never_label_paper_reproduction_as_official_icarma'}}\"}, {\"requirement_id\": \"R045\", \"description\": \"FULL requires the authors' pinned ReachML responsiveness baseline\", \"passed\": true, \"evidence\": \"primary comparator + configured official package\"}, {\"requirement_id\": \"R046\", \"description\": \"iCARMA-2026 is represented only as an explicitly labelled paper-objective reproduction when no official code is available\", \"passed\": true, \"evidence\": \"no false official-iCARMA claim\"}, {\"requirement_id\": \"R047\", \"description\": \"FULL has a bounded pre-run compute budget and remains within it\", \"passed\": true, \"evidence\": \"{'domain_blocks': 900, 'generator_blocks': 5400, 'base_candidate_recourses': 2160000, 'shift_candidate_recourses': 1080000, 'total_candidate_recourses': 3240000, 'oracle_counterfactual_evaluations': 414720000, 'robustness_counterfactual_evaluations': 103680000, 'approximate_generator_objective_evaluations': 139320000}\"}, {\"requirement_id\": \"R048\", \"description\": \"Primary SCM suite contains pre-locked nonlinear target diversity\", \"passed\": true, \"evidence\": \"['interaction', 'linear', 'oscillatory', 'piecewise', 'quadratic', 'threshold']\"}, {\"requirement_id\": \"R049\", \"description\": \"Oracle and robustness evaluation expose vectorized SCM batch paths\", \"passed\": true, \"evidence\": \"batch SCM execution\"}, {\"requirement_id\": \"R050\", \"description\": \"Output deletion is guarded by an ownership sentinel and protected-path checks\", \"passed\": true, \"evidence\": \"safe output deletion\"}, {\"requirement_id\": \"R051\", \"description\": \"Release cleanup excludes .git from the archive without deleting repository metadata\", \"passed\": true, \"evidence\": \"{'archive_exclude': \\\"ARCHIVE_EXCLUDE_DIRS={'.pytest_cache','__pycache__','results','build','dist','.git','.release-check-logs'}\\\", 'cleanable': \\\"CLEANABLE_DIRS={'.pytest_cache','build','dist','.release-check-logs'}\\\"}\"}, {\"requirement_id\": \"R052\", \"description\": \"Publication runtime/dependency and budget preflight occurs before output deletion\", \"passed\": true, \"evidence\": \"runtime preflight precedes output preparation\"}, {\"requirement_id\": \"R053\", \"description\": \"Alpha-independent shift candidates, baseline scores, and ablation models are cached before the alpha loop\", \"passed\": true, \"evidence\": \"no candidate/rescore/refit multiplication by alpha\"}, {\"requirement_id\": \"R054\", \"description\": \"Post-extraction release validation reruns the same definitive validator including dynamic smoke and positive-release audit\", \"passed\": true, \"evidence\": \"same definitive validator after extraction\"}, {\"requirement_id\": \"R055\", \"description\": \"A dedicated positive-release smoke configuration is part of the release contract\", \"passed\": true, \"evidence\": \"configs/positive_release_smoke.yaml\"}, {\"requirement_id\": \"R056\", \"description\": \"Package metadata uses one release version\", \"passed\": true, \"evidence\": \"v0.3.4\"}, {\"requirement_id\": \"R057\", \"description\": \"Publication FULL uses exactly 30 unique seeds\", \"passed\": true, \"evidence\": \"[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30]\"}, {\"requirement_id\": \"R058\", \"description\": \"Release validators never delete scientific results directories\", \"passed\": true, \"evidence\": \"{'validator_cleanup': \\\"    for name in ['.pytest_cache','.coverage','build','dist','.release-check-logs']:\\\", 'builder_cleanable': \\\"CLEANABLE_DIRS={'.pytest_cache','build','dist','.release-check-logs'}\\\"}\"}, {\"requirement_id\": \"R059\", \"description\": \"ReachML signed step bounds cover the configured absolute action interval from every fitted factual value\", \"passed\": true, \"evidence\": \"lower-max / upper-min worst-case displacement\"}, {\"requirement_id\": \"R060\", \"description\": \"Code Ocean profile preserves the locked science and writes generated artifacts under /results\", \"passed\": true, \"evidence\": \"{'output_root': '/results/saa_full', 'scientific_fingerprint_equal': True}\"}, {\"requirement_id\": \"R061\", \"description\": \"FULL run generates figures and tables automatically from quantitative CSVs\", \"passed\": true, \"evidence\": \"automatic report generation at run completion\"}, {\"requirement_id\": \"R062\", \"description\": \"CLI supports output-root override without changing the scientific configuration\", \"passed\": true, \"evidence\": \"run --output-root\"}, {\"requirement_id\": \"R063\", \"description\": \"DEMO is the minimum end-to-end hardware profile and disables optional expensive analyses\", \"passed\": true, \"evidence\": \"{'domains': ['credit_scm'], 'models': ['logistic'], 'seeds': [11], 'generators': ['coordinate'], 'baselines': ['cost'], 'max_instances': 5, 'oracle_samples': 12, 'robustness_samples': 4}\"}, {\"requirement_id\": \"R064\", \"description\": \"Code Ocean has a safe minimal DEMO default and a separate explicit 30-seed FULL runner\", \"passed\": true, \"evidence\": \"{'output_root': '/results/saa_demo', 'scientific_fingerprint_equal': True}\"}, {\"requirement_id\": \"R065\", \"description\": \"One root requirements.txt is the single dependency source for DEMO, FULL, tests, build, and Code Ocean\", \"passed\": true, \"evidence\": \"{'requirements_files': ['requirements.txt'], 'required_tokens_present': True, 'legacy_reference_absent': True}\"}, {\"requirement_id\": \"R066\", \"description\": \"CLI run exposes an explicit CUDA/CPU backend override and forced CUDA disables silent CPU fallback by default\", \"passed\": true, \"evidence\": \"run --backend cuda => allow_cpu_fallback=False unless explicitly re-enabled\"}, {\"requirement_id\": \"R067\", \"description\": \"Execution persists human-readable and structured stage audit logs across the full experiment lifecycle\", \"passed\": true, \"evidence\": \"{'log_files': ['execution.log', 'events.jsonl'], 'stages': ['PREFLIGHT', 'BLOCK_START', 'DATA', 'SPLIT', 'MODEL_FIT', 'GENERATORS_FIT', 'BASELINES_FIT', 'CANDIDATES', 'ASSURANCE_FIT', 'ALPHA_START', 'ALPHA_DONE', 'FALLBACK', 'BLOCK_DONE', 'STATISTICS', 'REPORT_DONE', 'DONE', 'ERROR']}\"}, {\"requirement_id\": \"R068\", \"description\": \"Forced CUDA is an operational publication override and does not require exclusive GPU ownership, idle utilization, or a free-VRAM threshold\", \"passed\": true, \"evidence\": \"CUDA selection checks device capability only; shared-GPU occupancy is not a pre-run blocker\"}, {\"requirement_id\": \"D001\", \"description\": \"Protocol smoke emits all scientific audit artifacts\", \"passed\": true, \"evidence\": \"missing=[]\"}, {\"requirement_id\": \"D002\", \"description\": \"Every SAA certificate uses only original instances from the same generator gate-cal\", \"passed\": true, \"evidence\": \"mismatches=[]\"}, {\"requirement_id\": \"D003\", \"description\": \"Ablation table contains the SAA_full reference\", \"passed\": true, \"evidence\": \"SAA_full present\"}, {\"requirement_id\": \"D004\", \"description\": \"Shift results refuse to transfer the ID finite-sample guarantee\", \"passed\": true, \"evidence\": \"{'not_guaranteed_under_shift'}\"}, {\"requirement_id\": \"D005\", \"description\": \"Primary protocol has inferential resolution below 0.05\", \"passed\": true, \"evidence\": \"n=6, p_min=0.015625\"}, {\"requirement_id\": \"D006\", \"description\": \"All emitted CSV artifacts are parseable, including zero-row tables\", \"passed\": true, \"evidence\": \"errors=[]\"}, {\"requirement_id\": \"D007\", \"description\": \"SAA certificates declare generator-specific risk-cal threshold source and confidence scope\", \"passed\": true, \"evidence\": [{\"confidence_scope\": \"within_generator_alpha_threshold_family\", \"threshold_source\": \"generator_specific_risk_cal\"}]}, {\"requirement_id\": \"D008\", \"description\": \"Exactly one confirmatory contrast is pre-specified in primary inference\", \"passed\": true, \"evidence\": \"confirmatory_rows=1\"}, {\"requirement_id\": \"D009\", \"description\": \"Real-distribution stress rows are excluded from primary SCM inference\", \"passed\": true, \"evidence\": \"stress_rows=42\"}, {\"requirement_id\": \"D010\", \"description\": \"Positive-release E2E exercises a certified SAA release region\", \"passed\": true, \"evidence\": \"rows=1, max_coverage=1.0\"}, {\"requirement_id\": \"D011\", \"description\": \"Positive-release E2E carries a finite certified upper risk bound\", \"passed\": true, \"evidence\": \"finite certificate present\"}, {\"requirement_id\": \"D012\", \"description\": \"Positive-release E2E persists at least one released SAA decision\", \"passed\": true, \"evidence\": \"released=True\"}], \"scientific_provenance_clean\": true, \"forbidden_previous_project_imports\": []}",
+      "stderr": "",
+      "status": "PASS",
+      "value": {
+        "status": "PASS",
+        "passed": 80,
+        "total": 80,
+        "completion_percent": 100.0,
+        "requirements": [
+          {
+            "requirement_id": "R001",
+            "description": "Core scientific modules and mathematical tests exist",
+            "passed": true,
+            "evidence": "missing=[]"
+          },
+          {
+            "requirement_id": "R002",
+            "description": "No scientific import from Dependable XAI v0.4.7",
+            "passed": true,
+            "evidence": "[]"
+          },
+          {
+            "requirement_id": "R003",
+            "description": "Zero-release conditional NARR is undefined, not zero",
+            "passed": true,
+            "evidence": "nan"
+          },
+          {
+            "requirement_id": "R004",
+            "description": "Transparent internal adaptations of published gate concepts are implemented",
+            "passed": true,
+            "evidence": "['candidate_verification_control', 'cost', 'distance', 'execution_robustness_control', 'feature_responsiveness_adapted_iclr2025', 'predictive_uncertainty', 'random', 'reachable_set_verification_adapted_iclr2024']"
+          },
+          {
+            "requirement_id": "R005",
+            "description": "Gate certification is generator-specific",
+            "passed": true,
+            "evidence": "pipeline certification_unit"
+          },
+          {
+            "requirement_id": "R006",
+            "description": "Pooled gate-cal certificate path was removed",
+            "passed": true,
+            "evidence": "no pooled X_gc"
+          },
+          {
+            "requirement_id": "R007",
+            "description": "Ablation includes full SAA reference",
+            "passed": true,
+            "evidence": "SAA_full"
+          },
+          {
+            "requirement_id": "R008",
+            "description": "OOD/shift is integrated into the execution pipeline",
+            "passed": true,
+            "evidence": "shift output + guarantee disclaimer"
+          },
+          {
+            "requirement_id": "R009",
+            "description": "Subgroup heterogeneity is integrated into pipeline",
+            "passed": true,
+            "evidence": "subgroup output"
+          },
+          {
+            "requirement_id": "R010",
+            "description": "Cross-generator test fits risk model without held-out generator and target-calibrates its gate",
+            "passed": true,
+            "evidence": "explicit transfer mode"
+          },
+          {
+            "requirement_id": "R011",
+            "description": "FULL has at least six distinct pre-specified primary synthetic-SCM benchmark blocks",
+            "passed": true,
+            "evidence": "['credit_scm', 'employment_scm', 'administrative_scm', 'education_scm', 'housing_scm', 'mobility_scm']"
+          },
+          {
+            "requirement_id": "R012",
+            "description": "FULL contains an empirical real-distribution stress arm",
+            "passed": true,
+            "evidence": "['credit_scm', 'employment_scm', 'administrative_scm', 'education_scm', 'housing_scm', 'mobility_scm', 'breast_cancer_real', 'wine_real', 'iris_real', 'diabetes_binarized_real']"
+          },
+          {
+            "requirement_id": "R013",
+            "description": "FULL pre-specifies distribution-shift stress levels",
+            "passed": true,
+            "evidence": "[0.25, 0.5]"
+          },
+          {
+            "requirement_id": "R014",
+            "description": "Primary inferential resolution can reach p<0.05",
+            "passed": true,
+            "evidence": "0.015625"
+          },
+          {
+            "requirement_id": "R015",
+            "description": "Primary alpha is pre-specified and belongs to risk budgets",
+            "passed": true,
+            "evidence": "0.05"
+          },
+          {
+            "requirement_id": "R016",
+            "description": "Threshold candidates are fixed from generator-specific risk-cal before gate-cal",
+            "passed": true,
+            "evidence": "generator-specific risk-cal threshold grid"
+          },
+          {
+            "requirement_id": "R017",
+            "description": "Risk model/calibrator and gate certificate use distinct splits",
+            "passed": true,
+            "evidence": "five-way flow"
+          },
+          {
+            "requirement_id": "R018",
+            "description": "Finite-sample controller documents iid assumption",
+            "passed": true,
+            "evidence": "risk-control docstring"
+          },
+          {
+            "requirement_id": "R019",
+            "description": "Official paper adapter requires immutable provenance",
+            "passed": true,
+            "evidence": "paper/repository/revision"
+          },
+          {
+            "requirement_id": "R020",
+            "description": "Reference generators are not mislabeled as exact paper implementations",
+            "passed": true,
+            "evidence": "transparent labeling"
+          },
+          {
+            "requirement_id": "R021",
+            "description": "Holm multiplicity correction is implemented for confirmatory comparisons",
+            "passed": true,
+            "evidence": "Holm"
+          },
+          {
+            "requirement_id": "R022",
+            "description": "Dataset/domain remains the inferential block",
+            "passed": true,
+            "evidence": "dataset block"
+          },
+          {
+            "requirement_id": "R023",
+            "description": "CPU/CUDA execution is described as GPU-first hybrid, not GPU-only",
+            "passed": true,
+            "evidence": "runtime scope"
+          },
+          {
+            "requirement_id": "R024",
+            "description": "Crash-safe persistence occurs before checkpoint completion",
+            "passed": true,
+            "evidence": "persist then checkpoint"
+          },
+          {
+            "requirement_id": "R025",
+            "description": "Published baseline status is emitted",
+            "passed": true,
+            "evidence": "baseline provenance table"
+          },
+          {
+            "requirement_id": "R026",
+            "description": "Candidate representation separates direct interventions from downstream state changes",
+            "passed": true,
+            "evidence": "CandidateRecourse action/state separation"
+          },
+          {
+            "requirement_id": "R027",
+            "description": "Oracle labels are not constructed by importing the evidence module",
+            "passed": true,
+            "evidence": "oracle/evidence module separation"
+          },
+          {
+            "requirement_id": "R028",
+            "description": "Plausibility geometry is feature-scale normalized using reference-train statistics",
+            "passed": true,
+            "evidence": "scale-normalized neighborhood geometry"
+          },
+          {
+            "requirement_id": "R029",
+            "description": "Resume is bound to a scientific configuration fingerprint",
+            "passed": true,
+            "evidence": "fingerprint-guarded resume"
+          },
+          {
+            "requirement_id": "R030",
+            "description": "Resume repairs incomplete alpha artifacts instead of trusting checkpoint presence alone",
+            "passed": true,
+            "evidence": "checkpoint/artifact consistency"
+          },
+          {
+            "requirement_id": "R031",
+            "description": "Causal reference generators price the explicit intervention rather than descendant state changes",
+            "passed": true,
+            "evidence": "explicit causal action in search objective"
+          },
+          {
+            "requirement_id": "R032",
+            "description": "Subgroup output is labelled as a diagnostic stratum rather than a protected-group fairness claim",
+            "passed": true,
+            "evidence": "diagnostic stratum label"
+          },
+          {
+            "requirement_id": "R033",
+            "description": "Certificate output declares confidence and threshold-selection scope",
+            "passed": true,
+            "evidence": "explicit certificate scope"
+          },
+          {
+            "requirement_id": "R034",
+            "description": "Fresh execution deletes only a sentinel-owned output root",
+            "passed": true,
+            "evidence": "sentinel-owned fresh-run isolation"
+          },
+          {
+            "requirement_id": "R035",
+            "description": "Real-distribution structural proxy is refit from predictor-train after splitting",
+            "passed": true,
+            "evidence": "predictor-train-only proxy fit"
+          },
+          {
+            "requirement_id": "R036",
+            "description": "Runtime provider can distinguish CUDA success from CPU prediction fallback",
+            "passed": true,
+            "evidence": "provider-level fallback provenance"
+          },
+          {
+            "requirement_id": "R037",
+            "description": "Exact external gate methods have a strict pinned-provenance adapter",
+            "passed": true,
+            "evidence": "official gate plugin contract"
+          },
+          {
+            "requirement_id": "R038",
+            "description": "Release-all threshold is finite and score-range agnostic",
+            "passed": true,
+            "evidence": "max finite boundary"
+          },
+          {
+            "requirement_id": "R039",
+            "description": "Risk controller rejects non-finite scores and thresholds",
+            "passed": true,
+            "evidence": "finite input contract"
+          },
+          {
+            "requirement_id": "R040",
+            "description": "Explicit CPU backend does not require Torch initialization",
+            "passed": true,
+            "evidence": "CPU fast path"
+          },
+          {
+            "requirement_id": "R041",
+            "description": "Heavy end-to-end tests are marked for isolated execution",
+            "passed": true,
+            "evidence": "isolated integration tests"
+          },
+          {
+            "requirement_id": "R042",
+            "description": "Published-method integration is locked by explicit publication requirements and immutable dependency metadata",
+            "passed": true,
+            "evidence": "strict publication integration requirements/lock"
+          },
+          {
+            "requirement_id": "R043",
+            "description": "Real-distribution arm is explicitly stress-only",
+            "passed": true,
+            "evidence": "stress-only semantics"
+          },
+          {
+            "requirement_id": "R044",
+            "description": "FULL passes the source publication contract preflight",
+            "passed": true,
+            "evidence": "{'status': 'SOURCE_PUBLICATION_READY', 'requirements': 'configs/publication_requirements.yaml', 'dependency_lock': 'configs/publication_dependency_lock.yaml', 'primary_domain_manifest': 'configs/primary_domains_manifest.yaml', 'reachml': {'version': '0.2.0a1', 'repository': 'https://github.com/ustunb/reachml', 'revision': 'd8cf19f9ce098446acda27b5f10b3faaeb25c5b9', 'wheel_sha256': '04e38fde936097462a93a8d04d8986adafb3b47f3f16414ac7c189f25f523675'}, 'primary_target_kinds': ['interaction', 'linear', 'oscillatory', 'piecewise', 'quadratic', 'threshold'], 'protocol_cost': {'domain_blocks': 900, 'generator_blocks': 5400, 'base_candidate_recourses': 2160000, 'shift_candidate_recourses': 1080000, 'total_candidate_recourses': 3240000, 'oracle_counterfactual_evaluations': 414720000, 'robustness_counterfactual_evaluations': 103680000, 'approximate_generator_objective_evaluations': 139320000}, 'icarma_status': {'paper': 'Budde et al., From Universal to Individualized Actionability: Revisiting Personalization in Algorithmic Recourse, FAccT 2026', 'implementation_status': 'paper_objective_reproduction_not_official_code', 'official_public_code_status_at_review_cutoff': 'no_official_repository_link_identified', 'prohibition': 'never_label_paper_reproduction_as_official_icarma'}}"
+          },
+          {
+            "requirement_id": "R045",
+            "description": "FULL requires the authors' pinned ReachML responsiveness baseline",
+            "passed": true,
+            "evidence": "primary comparator + configured official package"
+          },
+          {
+            "requirement_id": "R046",
+            "description": "iCARMA-2026 is represented only as an explicitly labelled paper-objective reproduction when no official code is available",
+            "passed": true,
+            "evidence": "no false official-iCARMA claim"
+          },
+          {
+            "requirement_id": "R047",
+            "description": "FULL has a bounded pre-run compute budget and remains within it",
+            "passed": true,
+            "evidence": "{'domain_blocks': 900, 'generator_blocks': 5400, 'base_candidate_recourses': 2160000, 'shift_candidate_recourses': 1080000, 'total_candidate_recourses': 3240000, 'oracle_counterfactual_evaluations': 414720000, 'robustness_counterfactual_evaluations': 103680000, 'approximate_generator_objective_evaluations': 139320000}"
+          },
+          {
+            "requirement_id": "R048",
+            "description": "Primary SCM suite contains pre-locked nonlinear target diversity",
+            "passed": true,
+            "evidence": "['interaction', 'linear', 'oscillatory', 'piecewise', 'quadratic', 'threshold']"
+          },
+          {
+            "requirement_id": "R049",
+            "description": "Oracle and robustness evaluation expose vectorized SCM batch paths",
+            "passed": true,
+            "evidence": "batch SCM execution"
+          },
+          {
+            "requirement_id": "R050",
+            "description": "Output deletion is guarded by an ownership sentinel and protected-path checks",
+            "passed": true,
+            "evidence": "safe output deletion"
+          },
+          {
+            "requirement_id": "R051",
+            "description": "Release cleanup excludes .git from the archive without deleting repository metadata",
+            "passed": true,
+            "evidence": "{'archive_exclude': \"ARCHIVE_EXCLUDE_DIRS={'.pytest_cache','__pycache__','results','build','dist','.git','.release-check-logs'}\", 'cleanable': \"CLEANABLE_DIRS={'.pytest_cache','build','dist','.release-check-logs'}\"}"
+          },
+          {
+            "requirement_id": "R052",
+            "description": "Publication runtime/dependency and budget preflight occurs before output deletion",
+            "passed": true,
+            "evidence": "runtime preflight precedes output preparation"
+          },
+          {
+            "requirement_id": "R053",
+            "description": "Alpha-independent shift candidates, baseline scores, and ablation models are cached before the alpha loop",
+            "passed": true,
+            "evidence": "no candidate/rescore/refit multiplication by alpha"
+          },
+          {
+            "requirement_id": "R054",
+            "description": "Post-extraction release validation reruns the same definitive validator including dynamic smoke and positive-release audit",
+            "passed": true,
+            "evidence": "same definitive validator after extraction"
+          },
+          {
+            "requirement_id": "R055",
+            "description": "A dedicated positive-release smoke configuration is part of the release contract",
+            "passed": true,
+            "evidence": "configs/positive_release_smoke.yaml"
+          },
+          {
+            "requirement_id": "R056",
+            "description": "Package metadata uses one release version",
+            "passed": true,
+            "evidence": "v0.3.4"
+          },
+          {
+            "requirement_id": "R057",
+            "description": "Publication FULL uses exactly 30 unique seeds",
+            "passed": true,
+            "evidence": "[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30]"
+          },
+          {
+            "requirement_id": "R058",
+            "description": "Release validators never delete scientific results directories",
+            "passed": true,
+            "evidence": "{'validator_cleanup': \"    for name in ['.pytest_cache','.coverage','build','dist','.release-check-logs']:\", 'builder_cleanable': \"CLEANABLE_DIRS={'.pytest_cache','build','dist','.release-check-logs'}\"}"
+          },
+          {
+            "requirement_id": "R059",
+            "description": "ReachML signed step bounds cover the configured absolute action interval from every fitted factual value",
+            "passed": true,
+            "evidence": "lower-max / upper-min worst-case displacement"
+          },
+          {
+            "requirement_id": "R060",
+            "description": "Code Ocean profile preserves the locked science and writes generated artifacts under /results",
+            "passed": true,
+            "evidence": "{'output_root': '/results/saa_full', 'scientific_fingerprint_equal': True}"
+          },
+          {
+            "requirement_id": "R061",
+            "description": "FULL run generates figures and tables automatically from quantitative CSVs",
+            "passed": true,
+            "evidence": "automatic report generation at run completion"
+          },
+          {
+            "requirement_id": "R062",
+            "description": "CLI supports output-root override without changing the scientific configuration",
+            "passed": true,
+            "evidence": "run --output-root"
+          },
+          {
+            "requirement_id": "R063",
+            "description": "DEMO is the minimum end-to-end hardware profile and disables optional expensive analyses",
+            "passed": true,
+            "evidence": "{'domains': ['credit_scm'], 'models': ['logistic'], 'seeds': [11], 'generators': ['coordinate'], 'baselines': ['cost'], 'max_instances': 5, 'oracle_samples': 12, 'robustness_samples': 4}"
+          },
+          {
+            "requirement_id": "R064",
+            "description": "Code Ocean has a safe minimal DEMO default and a separate explicit 30-seed FULL runner",
+            "passed": true,
+            "evidence": "{'output_root': '/results/saa_demo', 'scientific_fingerprint_equal': True}"
+          },
+          {
+            "requirement_id": "R065",
+            "description": "One root requirements.txt is the single dependency source for DEMO, FULL, tests, build, and Code Ocean",
+            "passed": true,
+            "evidence": "{'requirements_files': ['requirements.txt'], 'required_tokens_present': True, 'legacy_reference_absent': True}"
+          },
+          {
+            "requirement_id": "R066",
+            "description": "CLI run exposes an explicit CUDA/CPU backend override and forced CUDA disables silent CPU fallback by default",
+            "passed": true,
+            "evidence": "run --backend cuda => allow_cpu_fallback=False unless explicitly re-enabled"
+          },
+          {
+            "requirement_id": "R067",
+            "description": "Execution persists human-readable and structured stage audit logs across the full experiment lifecycle",
+            "passed": true,
+            "evidence": "{'log_files': ['execution.log', 'events.jsonl'], 'stages': ['PREFLIGHT', 'BLOCK_START', 'DATA', 'SPLIT', 'MODEL_FIT', 'GENERATORS_FIT', 'BASELINES_FIT', 'CANDIDATES', 'ASSURANCE_FIT', 'ALPHA_START', 'ALPHA_DONE', 'FALLBACK', 'BLOCK_DONE', 'STATISTICS', 'REPORT_DONE', 'DONE', 'ERROR']}"
+          },
+          {
+            "requirement_id": "R068",
+            "description": "Forced CUDA is an operational publication override and does not require exclusive GPU ownership, idle utilization, or a free-VRAM threshold",
+            "passed": true,
+            "evidence": "CUDA selection checks device capability only; shared-GPU occupancy is not a pre-run blocker"
+          },
+          {
+            "requirement_id": "D001",
+            "description": "Protocol smoke emits all scientific audit artifacts",
+            "passed": true,
+            "evidence": "missing=[]"
+          },
+          {
+            "requirement_id": "D002",
+            "description": "Every SAA certificate uses only original instances from the same generator gate-cal",
+            "passed": true,
+            "evidence": "mismatches=[]"
+          },
+          {
+            "requirement_id": "D003",
+            "description": "Ablation table contains the SAA_full reference",
+            "passed": true,
+            "evidence": "SAA_full present"
+          },
+          {
+            "requirement_id": "D004",
+            "description": "Shift results refuse to transfer the ID finite-sample guarantee",
+            "passed": true,
+            "evidence": "{'not_guaranteed_under_shift'}"
+          },
+          {
+            "requirement_id": "D005",
+            "description": "Primary protocol has inferential resolution below 0.05",
+            "passed": true,
+            "evidence": "n=6, p_min=0.015625"
+          },
+          {
+            "requirement_id": "D006",
+            "description": "All emitted CSV artifacts are parseable, including zero-row tables",
+            "passed": true,
+            "evidence": "errors=[]"
+          },
+          {
+            "requirement_id": "D007",
+            "description": "SAA certificates declare generator-specific risk-cal threshold source and confidence scope",
+            "passed": true,
+            "evidence": [
+              {
+                "confidence_scope": "within_generator_alpha_threshold_family",
+                "threshold_source": "generator_specific_risk_cal"
+              }
+            ]
+          },
+          {
+            "requirement_id": "D008",
+            "description": "Exactly one confirmatory contrast is pre-specified in primary inference",
+            "passed": true,
+            "evidence": "confirmatory_rows=1"
+          },
+          {
+            "requirement_id": "D009",
+            "description": "Real-distribution stress rows are excluded from primary SCM inference",
+            "passed": true,
+            "evidence": "stress_rows=42"
+          },
+          {
+            "requirement_id": "D010",
+            "description": "Positive-release E2E exercises a certified SAA release region",
+            "passed": true,
+            "evidence": "rows=1, max_coverage=1.0"
+          },
+          {
+            "requirement_id": "D011",
+            "description": "Positive-release E2E carries a finite certified upper risk bound",
+            "passed": true,
+            "evidence": "finite certificate present"
+          },
+          {
+            "requirement_id": "D012",
+            "description": "Positive-release E2E persists at least one released SAA decision",
+            "passed": true,
+            "evidence": "released=True"
+          }
+        ],
+        "scientific_provenance_clean": true,
+        "forbidden_previous_project_imports": []
+      }
+    },
+    {
+      "name": "report_generation",
+      "returncode": 0,
+      "seconds": 0.47510337829589844,
+      "stdout": "[\"/tmp/saa-v034-release-fgd_w9pr/smokes/full_smoke/tables/method_summary.csv\", \"/tmp/saa-v034-release-fgd_w9pr/smokes/full_smoke/tables/method_summary.tex\", \"/tmp/saa-v034-release-fgd_w9pr/smokes/full_smoke/tables/risk_coverage_macro.csv\", \"/tmp/saa-v034-release-fgd_w9pr/smokes/full_smoke/figures/actionability_risk_coverage.pdf\", \"/tmp/saa-v034-release-fgd_w9pr/smokes/full_smoke/figures/actionability_risk_coverage.png\"]",
+      "stderr": "",
+      "status": "PASS",
+      "value": [
+        "/tmp/saa-v034-release-fgd_w9pr/smokes/full_smoke/tables/method_summary.csv",
+        "/tmp/saa-v034-release-fgd_w9pr/smokes/full_smoke/tables/method_summary.tex",
+        "/tmp/saa-v034-release-fgd_w9pr/smokes/full_smoke/tables/risk_coverage_macro.csv",
+        "/tmp/saa-v034-release-fgd_w9pr/smokes/full_smoke/figures/actionability_risk_coverage.pdf",
+        "/tmp/saa-v034-release-fgd_w9pr/smokes/full_smoke/figures/actionability_risk_coverage.png"
+      ]
+    },
+    {
+      "name": "required_artifacts_and_logs",
+      "status": "PASS",
+      "missing": [],
+      "zero_size": [],
+      "event_errors": [],
+      "missing_log_stages": []
+    },
+    {
+      "name": "positive_release_hard_blocker",
+      "status": "PASS",
+      "evidence": [
+        {
+          "coverage": 1.0,
+          "certified_upper_bound": 0.4955191631318877,
+          "has_release_region": true
+        }
+      ]
+    },
+    {
+      "name": "isolated_package_import",
+      "status": "PASS",
+      "version": "0.3.4"
+    }
+  ],
+  "release_policy": "The source archive may be built only after PUBLICATION_READY_SOURCE. The archive is extracted and the same dynamic scientific checks are run again.",
+  "runtime_policy": "The costly FULL run has its own fail-before-output preflight: Python 3.10-3.12 plus pinned reachml==0.2.0a1 are required. Backend and CPU-fallback selection are operational overrides and do not invalidate the locked scientific protocol.",
+  "cuda_sharing_policy": "CUDA execution does not require exclusive GPU ownership, idle utilization, an empty process list, or a minimum free-VRAM threshold. Device capability is checked; allocation failures remain runtime errors when CPU fallback is disabled.",
+  "scientific_provenance": "Dependable XAI v0.4.7 is an engineering reference only; no scientific mathematics is imported.",
+  "published_method_policy": "ReachML authors-package responsiveness is pinned. iCARMA is explicitly a paper-objective reproduction because no official public repository was identified at the review cutoff; it is never labeled official.",
+  "full_scientific_run": "Not executed during source release validation. A bounded FULL protocol, cost preflight, all-branch FULL smoke, positive-release E2E, unit tests, integration tests, mathematical self-checks, and wheel build are mandatory before packaging."
+}

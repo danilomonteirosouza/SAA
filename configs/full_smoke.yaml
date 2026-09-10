@@ -1,0 +1,83 @@
+profile: full
+output:
+  root: results/full_smoke
+compute:
+  backend: cpu
+  allow_cpu_fallback: true
+  deterministic: true
+  strict_deterministic: false
+  dtype: float64
+  min_batch_size: 32
+  max_batch_size: 1024
+experiment:
+  domains:
+  - credit_scm
+  - employment_scm
+  - administrative_scm
+  - education_scm
+  - housing_scm
+  - mobility_scm
+  - breast_cancer_real
+  primary_inference_domains:
+  - credit_scm
+  - employment_scm
+  - administrative_scm
+  - education_scm
+  - housing_scm
+  - mobility_scm
+  models:
+  - logistic
+  seeds:
+  - 3
+  risk_budgets:
+  - 0.2
+  primary_alpha: 0.2
+  primary_metric: coverage
+  primary_comparator: reachable_set_verification_adapted_iclr2024
+  confidence_delta: 0.2
+  calibrator: platt
+  samples_per_domain: 180
+  oracle_samples: 10
+  robustness_samples: 4
+  oracle_success_threshold: 0.7
+  plausibility_neighbors: 5
+  min_gate_accept: 1
+  max_recourse_instances_per_split: 2
+  cross_generator: true
+  shift_magnitudes:
+  - 0.1
+  generators:
+  - random_search
+  - nearest_positive
+  - coordinate
+  - face_reference
+  - care_reference
+  - individualized_causal_oracle
+  - causal_moea_reference
+  baseline_methods:
+  - cost
+  - reachable_set_verification_adapted_iclr2024
+  - feature_responsiveness_adapted_iclr2025
+  baseline_settings:
+    verification_max_states: 40
+    verification_points_per_feature: 3
+    frs_samples: 3
+    execution_robustness_samples: 5
+  split_proportions:
+    predictor_train: 0.4
+    assurance_train: 0.2
+    risk_cal: 0.15
+    gate_cal: 0.15
+    test: 0.1
+  generator_settings:
+    random_candidates: 6
+    random_mutation_scale: 0.25
+    coordinate_steps: 4
+    face_neighbors: 4
+    care_population: 6
+    care_generations: 1
+    causal_oracle_candidates: 6
+    moea_population: 6
+    moea_generations: 1
+  official_gate_plugins: []
+  official_generator_plugins: []

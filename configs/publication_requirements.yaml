@@ -1,0 +1,26 @@
+schema_version: 1
+readiness_name: PUBLICATION_READY
+required_full_config: configs/full.yaml
+required_primary_baseline: reachml_responsiveness_official
+required_gate_baselines:
+  - reachml_responsiveness_official
+  - reachable_set_verification_adapted_iclr2024
+  - feature_responsiveness_adapted_iclr2025
+required_generator_families:
+  - face_reference
+  - care_reference
+  - causal_moea_reference
+  - icarma_objective_reproduction_2026
+icarma_2026:
+  paper: "Budde et al., From Universal to Individualized Actionability: Revisiting Personalization in Algorithmic Recourse, FAccT 2026"
+  implementation_status: paper_objective_reproduction_not_official_code
+  official_public_code_status_at_review_cutoff: no_official_repository_link_identified
+  prohibition: never_label_paper_reproduction_as_official_icarma
+reachml:
+  implementation_status: official_authors_package_with_candidate_release_mapping
+  dependency_lock: configs/publication_dependency_lock.yaml
+positive_release_test_required: true
+archive_dynamic_audit_required: true
+safe_deletion_required: true
+compute_budget_required: true
+primary_domain_manifest: configs/primary_domains_manifest.yaml

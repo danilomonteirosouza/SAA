@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+build/
+*.egg-info/
+results/*
+!results/README.md
+dist/*
+!dist/.gitkeep

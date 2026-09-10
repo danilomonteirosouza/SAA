@@ -1,0 +1,13 @@
+schema_version: 1
+external_packages:
+  reachml:
+    required_for: [reachml_responsiveness_official]
+    version: 0.2.0a1
+    python: ">=3.10,<3.13"
+    repository: https://github.com/ustunb/reachml
+    revision: d8cf19f9ce098446acda27b5f10b3faaeb25c5b9
+    tag: v0.2.0a1
+    wheel_filename: reachml-0.2.0a1-py3-none-any.whl
+    wheel_sha256: 04e38fde936097462a93a8d04d8986adafb3b47f3f16414ac7c189f25f523675
+    sdist_sha256: 82c2e8eefe18c43c59362582378f0d694ab943f3fc3d6311a3704a6af1f959aa
+    provenance: PyPI trusted-publishing attestation

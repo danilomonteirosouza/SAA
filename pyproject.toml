@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "selective-actionability-assurance"
+version = "0.3.4"
+description = "Selective Actionability Assurance for actionable XAI and algorithmic recourse"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "numpy>=1.26",
+  "pandas>=2.0",
+  "scikit-learn>=1.4",
+  "scipy>=1.11",
+  "matplotlib>=3.8",
+  "PyYAML>=6.0",
+  "joblib>=1.3"
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8.0"]
+cuda = ["torch>=2.2"]
+publication = ["reachml==0.2.0a1"]
+
+[project.scripts]
+saa-xai = "saa_xai.cli:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra -m 'not integration'"
+markers = [
+  "integration: heavy end-to-end test that must run in an isolated interpreter",
+]

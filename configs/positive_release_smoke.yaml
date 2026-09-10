@@ -1,0 +1,45 @@
+profile: demo
+output:
+  root: results/positive_release_smoke
+compute:
+  backend: cpu
+  allow_cpu_fallback: true
+  deterministic: true
+  strict_deterministic: false
+  dtype: float64
+  min_batch_size: 32
+  max_batch_size: 1024
+experiment:
+  domains: [credit_scm]
+  models: [logistic]
+  seeds: [17]
+  risk_budgets: [0.5]
+  primary_alpha: 0.5
+  primary_metric: coverage
+  primary_comparator: cost
+  confidence_delta: 0.2
+  calibrator: platt
+  threshold_grid_points: 3
+  samples_per_domain: 900
+  oracle_samples: 32
+  robustness_samples: 12
+  oracle_success_threshold: 0.6
+  plausibility_neighbors: 7
+  min_gate_accept: 3
+  max_recourse_instances_per_split: 35
+  cross_generator: false
+  shift_magnitudes: []
+  generators: [individualized_causal_oracle]
+  baseline_methods: [cost]
+  baseline_settings:
+    execution_robustness_samples: 5
+  split_proportions:
+    predictor_train: 0.4
+    assurance_train: 0.2
+    risk_cal: 0.15
+    gate_cal: 0.15
+    test: 0.1
+  generator_settings:
+    causal_oracle_candidates: 48
+  official_gate_plugins: []
+  official_generator_plugins: []

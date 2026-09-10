@@ -1,0 +1,29 @@
+schema_version: 1
+status: pre_specified_before_full_scientific_execution
+purpose: Confirmatory known-SCM blocks; real datasets are stress-only.
+inference_unit: dataset_domain
+domains:
+  credit_scm:
+    target_kind: linear
+    sha256: ccc2862f63638057509f76650f3ffc3557ca703b2046e305d138210252d8a949
+    dimension: 6
+  employment_scm:
+    target_kind: interaction
+    sha256: 982601f60e244249a517573c211816572e3235a294a5bd0a7a69714a081e0711
+    dimension: 6
+  administrative_scm:
+    target_kind: threshold
+    sha256: 60c42a2e1c0de9902541b264ac5c9749d689b03dff0056fe6cd961440971b53d
+    dimension: 6
+  education_scm:
+    target_kind: oscillatory
+    sha256: 57e5aedbd3c07d04bd61debc654dc1c99ef7426453b4144f528d62ad5fb7aa30
+    dimension: 6
+  housing_scm:
+    target_kind: quadratic
+    sha256: 011bdb375e06df62149bb4d7347e82129ea11b5c2aebec6db7150bd90ee55113
+    dimension: 6
+  mobility_scm:
+    target_kind: piecewise
+    sha256: 16a2e90c8ce07b2ed9acc1b9eec27552fad479d280d2bc0cfd657c38f0fd56f3
+    dimension: 6
