@@ -1,0 +1,92 @@
+# Minimal end-to-end DEMO of the v0.4.0 revision protocol (Code Ocean capsule check; CPU; minutes).
+# Exercises every code path of the FULL (six known SCMs + one proxy benchmark, supervised and
+# ReachML-aggregation comparators, joint ablations, corrected LOGO, shift with the ID Monte Carlo
+# budget, gate-cal scaling, MC study, post-execution analyses, paper artifacts) at toy scale.
+# It is NOT scientific evidence: all publication numbers come from configs/full.yaml.
+profile: demo
+output:
+  root: results/demo_v040/full_v040
+compute:
+  backend: cpu
+  allow_cpu_fallback: true
+  deterministic: true
+  strict_deterministic: false
+  dtype: float64
+  min_batch_size: 32
+  max_batch_size: 1024
+experiment:
+  domains:
+  - credit_scm
+  - employment_scm
+  - administrative_scm
+  - education_scm
+  - housing_scm
+  - mobility_scm
+  - iris_real
+  primary_inference_domains:
+  - credit_scm
+  - employment_scm
+  - administrative_scm
+  - education_scm
+  - housing_scm
+  - mobility_scm
+  models:
+  - logistic
+  seeds:
+  - 1
+  risk_budgets:
+  - 0.05
+  - 0.075
+  - 0.1
+  - 0.15
+  - 0.5
+  primary_alpha: 0.05
+  primary_metric: coverage
+  primary_comparator: reachml_responsiveness_official
+  confidence_delta: 0.05
+  calibrator: platt
+  threshold_grid_points: 5
+  samples_per_domain: 400
+  oracle_samples: 16
+  robustness_samples: 8
+  oracle_success_threshold: 0.8
+  plausibility_neighbors: 5
+  min_gate_accept: 3
+  max_recourse_instances_per_split: 10
+  cross_generator: true
+  shift_magnitudes:
+  - 0.25
+  generators:
+  - nearest_positive
+  - care_reference
+  - individualized_causal_oracle
+  baseline_methods:
+  - cost
+  - predictive_uncertainty
+  - execution_robustness_control
+  - reachml_responsiveness_official
+  baseline_settings:
+    execution_robustness_samples: 8
+    reachml_responsiveness_samples: 10
+  split_proportions:
+    predictor_train: 0.4
+    assurance_train: 0.2
+    risk_cal: 0.15
+    gate_cal: 0.15
+    test: 0.1
+  generator_settings:
+    care_population: 6
+    care_generations: 1
+    causal_oracle_candidates: 8
+  shift_oracle_samples: 16
+  shift_robustness_samples: 8
+  supervised_baselines: true
+  revision_unsupervised_scores: true
+  reachml_aggregations:
+  - mean
+  - min
+  - wmean
+  - noisyor
+  - product
+  official_gate_plugins: []
+  official_generator_plugins: []

@@ -1,6 +1,6 @@
 # Selective Actionability Assurance — GPU-first research implementation
 
-Version **0.3.4** implements a post-generation assurance layer for actionable XAI / algorithmic recourse. Its scientific question is whether a calibrated selective-release mechanism can reduce user-visible non-actionable recommendations while preserving useful recourse coverage under a pre-specified risk budget.
+Version **0.4.0** implements a post-generation assurance layer for actionable XAI / algorithmic recourse. Its scientific question is whether a calibrated selective-release mechanism can reduce user-visible non-actionable recommendations while preserving useful recourse coverage under a pre-specified risk budget.
 
 ## Scientific pipeline
 
@@ -78,6 +78,18 @@ python -m saa_xai cuda-probe --config configs/full.yaml
 ```
 
 A physical CUDA PASS is environment evidence and is not fabricated during source-package validation on CPU-only infrastructure.
+
+## v0.4.0 — revision protocol (one command)
+
+v0.4.0 adds the analyses requested in the IEEE Access review (supervised comparators, ReachML aggregation sensitivity, overlap/joint ablations, Monte Carlo label stability, gate-cal scaling, i.i.d. diagnostics, heterogeneity, matched coverage, corrected LOGO and shift, reproducibility tables). The confirmatory endpoint is unchanged, and unchanged code paths reproduce v0.3.4 bit for bit. See `docs/REVISION_V040.md`, `docs/SIGNAL_DEFINITIONS.md` and `docs/REACHML_CANDIDATE_MAPPING.md`.
+
+```powershell
+.\scripts\run_revision.ps1 --profile full --seeds 30      # FULL (seeds 1..30), resumable, all stages
+.\scripts\run_revision.ps1 --profile demo                 # minimal end-to-end DEMO (CPU, minutes)
+.\scripts\run_revision.ps1 --help
+```
+
+Progress: `results/progress.log`; verdict: `results/RUN_STATUS.json`. Full instructions, individual stage commands, time and disk requirements: `docs/REPRODUCING_REVISION.md`. The archived v0.3.4 outputs in `results/full` are read-only and are never overwritten.
 
 ## Run
 
