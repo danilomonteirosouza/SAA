@@ -126,9 +126,9 @@ def protocol_tables(ctx: Ctx, config_path: Path | None = None) -> None:
         for j, c in enumerate(ctxd.constraints):
             if c.mutable:
                 ratios.append(ctxd.execution_noise_scale * (c.upper - c.lower) / sd[j])
-    write_tabular(ctx.table("rev_scm_equations.tex"), "lp{9.5cm}p{4.5cm}", ["Domain", "Structural equations (topological order)", "Label mechanism"], eq_rows,
+    write_tabular(ctx.table("rev_scm_equations.tex"), "@{}p{2.2cm}p{10.2cm}p{4.9cm}@{}", ["Domain", "Structural equations (topological order)", "Label mechanism"], eq_rows,
                   notes="known SCMs; support [-4.5, 4.5] per feature; factual draws by rejection sampling inside the support; target y=1[score>=0] (domains.py)")
-    write_tabular(ctx.table("rev_constraints.tex"), "llllllllll"[:9], ["Domain", "Feature", "Mutable", "Direction", "Step", "Cost $w_j$", "Bounds", "Budget $b$", "Noise $\\sigma_e$"], cons_rows,
+    write_tabular(ctx.table("rev_constraints.tex"), "@{}lllllllll@{}", ["Domain", "Feature", "Mutable", "Direction", "Step", "Cost $w_j$", "Bounds", "Budget $b$", "Noise $\\sigma_e$"], cons_rows,
                   notes="execution noise s.d. = sigma_e x (upper - lower)")
     keys.add("ResExecNoiseSdMin", float(min(ratios)), "num2", note="execution-noise s.d. / empirical feature s.d. (mutable SCM features)")
     keys.add("ResExecNoiseSdMax", float(max(ratios)), "num2")
@@ -154,27 +154,37 @@ def protocol_tables(ctx: Ctx, config_path: Path | None = None) -> None:
            ["Candidate cap", f"first {exp.get('max_recourse_instances_per_split')} predicted-unfavourable instances per role (shuffled stratified split order); one candidate per instance and generator"],
            ["Seeds", "data: H(seed, domain, 'data'); split: H(seed, domain, 'split'); candidates/oracle/evidence: H(seed, role, generator, index, stage); H = SHA-256-derived 32-bit"],
            ["Data", f"{exp.get('samples_per_domain')} factual rows per SCM block; split 40/20/15/15/10\\%"]]
-    write_tabular(ctx.table("rev_hyperparameters.tex"), "lp{12cm}", ["Component", "Setting (from code and configs/full.yaml)"], hyp)
-    cross = [["Main results (primary, proxy)", "revision/analyses\\_main.py::main\\_results", "baseline\\_results.csv"],
-             ["Statistics (original + post hoc)", "inference.py; analyses\\_main.py::statistics\\_keys", "statistical\\_tests*.csv"],
-             ["Risk--coverage, matched coverage", "analyses\\_main.py::matched\\_coverage", "risk\\_coverage.csv / candidate\\_scores.csv"],
-             ["Heterogeneity / CIs", "analyses\\_main.py::heterogeneity", "baseline\\_results.csv"],
-             ["Design / feasibility", "analyses\\_design.py::design", "actionability\\_labels.csv"],
-             ["Overlap / joint ablations", "analyses\\_design.py::overlap", "evidence + labels"],
-             ["Label stability", "analyses\\_design.py::label\\_stability", "labels + SAA scores"],
-             ["Oracle/certification sensitivity", "analyses\\_design.py::sensitivity", "evidence + labels"],
-             ["i.i.d. diagnostics", "analyses\\_design.py::iid", "candidate\\_recourses.csv, labels"],
-             ["Stage decomposition", "analyses\\_design.py::stage\\_decomposition", "evidence + labels + scores"],
-             ["Supervised comparators", "analyses\\_v040.py::supervised", "baseline\\_results.csv"],
-             ["ReachML aggregation", "analyses\\_v040.py::reachml\\_aggregation", "reachml\\_responsiveness.csv"],
-             ["Gate-cal scaling", "analyses\\_v040.py::gatecal\\_scaling", "gatecal\\_scaling\\_results.csv"],
-             ["Monte Carlo stability", "revision/mc\\_study.py; analyses\\_v040.py::mc\\_stability", "mc\\_*.csv"],
-             ["LOGO", "cross\\_generator.py; analyses\\_main.py::logo", "cross\\_generator\\_results.csv"],
-             ["Worked example", "analyses\\_misc.py::worked\\_example", "evidence + labels"],
-             ["Patch checks", "analyses\\_misc.py::patch\\_branch\\_check, patch\\_prepost", "results/full vs results/full\\_v040"],
-             ["Values / tables / figures", "scripts/build\\_paper\\_artifacts.py", "generated/values.tex, generated/tables, figures"]]
-    write_tabular(ctx.table("rev_crosswalk.tex"), "lll", ["Displayed item", "Script (src/saa\\_xai/...)", "Input artifact"], cross,
-                  notes="single command: scripts/run_revision.py (see docs/REPRODUCING_REVISION.md)")
+    # Single column (\columnwidth ~ 8.9 cm, \scriptsize): 1.45 + 6.95 cm + 2 tabcolsep.
+    write_tabular(ctx.table("rev_hyperparameters.tex"), "@{}p{1.45cm}p{6.95cm}@{}", ["Component", "Setting (code and configs/full.yaml)"], hyp,
+                  notes="single-column table: fits \columnwidth in \scriptsize")
+    rows = [
+        ("rev\_main\_primary, rev\_main\_proxy, rev\_budget\_coverage", "analyses\_main.py: main\_results", "baseline\_results.csv, actionability\_labels.csv"),
+        ("rev\_stats", "inference.py; analyses\_main.py: statistics\_keys", "baseline\_results.csv, statistical\_tests*.csv"),
+        ("rev\_calibration, rev\_shift", "analyses\_main.py: calibration\_shift\_keys", "risk\_predictions.csv, candidate\_scores.csv, shift\_results.csv"),
+        ("rev\_matched, rev\_risk\_coverage\_primary/\_proxy", "analyses\_main.py: matched\_coverage", "candidate\_scores.csv (v0.3.4: risk\_coverage.csv)"),
+        ("rev\_ci, rev\_heterogeneity\_generator, rev\_distribution\_aurc", "analyses\_main.py: heterogeneity", "baseline\_results.csv"),
+        ("rev\_logo", "cross\_generator.py; analyses\_main.py: logo", "cross\_generator\_results.csv"),
+        ("rev\_runtime", "analyses\_main.py: runtime", "runtime\_metrics.csv"),
+        ("rev\_zero\_failure\_grid, rev\_generator\_feasibility", "analyses\_design.py: design", "actionability\_labels.csv"),
+        ("rev\_overlap, rev\_joint\_ablation", "analyses\_design.py: overlap", "actionability\_evidence.csv + labels"),
+        ("rev\_label\_stability", "analyses\_design.py: label\_stability", "labels + SAA scores"),
+        ("rev\_sens\_oracle, rev\_sens\_cert", "analyses\_design.py: sensitivity", "evidence + labels"),
+        ("rev\_iid", "analyses\_design.py: iid", "candidate\_recourses.csv, labels, scores"),
+        ("rev\_stage\_decomposition", "analyses\_design.py: stage\_decomposition", "evidence + labels + scores"),
+        ("rev\_supervised", "analyses\_v040.py: supervised", "baseline\_results.csv"),
+        ("rev\_reachml\_aggregation, rev\_reachml\_by\_nfeatures", "analyses\_v040.py: reachml\_aggregation", "reachml\_responsiveness.csv, candidate\_scores.csv"),
+        ("rev\_gatecal\_scaling (table, figure)", "analyses\_v040.py: gatecal\_scaling", "gatecal\_scaling\_results.csv"),
+        ("rev\_mc\_stability", "mc\_study.py; analyses\_v040.py: mc\_stability", "mc\_agreement.csv, mc\_certification.csv"),
+        ("rev\_worked\_example", "analyses\_misc.py: worked\_example", "evidence + labels"),
+        ("rev\_patch\_prepost", "analyses\_misc.py: patch\_prepost, patch\_branch\_check", "results/full vs results/full\_v040"),
+        ("rev\_scm\_equations, rev\_constraints, rev\_proxy\_protocol, rev\_hyperparameters, rev\_signal\_definitions, rev\_crosswalk",
+         "analyses\_misc.py: protocol\_tables", "domains.py, evidence.py, configs/full.yaml (code, no results)"),
+        ("generated/values.tex, tables, figures", "scripts/build\_paper\_artifacts.py", "analysis folder: keys/, tables/, figures/"),
+    ]
+    cross = [[a, b, c] for a, b, c in rows]
+    # Double-column table* (\textwidth ~ 18.2 cm): 6.2 + 6.0 + 5.0 cm + 4 tabcolsep.
+    write_tabular(ctx.table("rev_crosswalk.tex"), "@{}p{6.2cm}p{6.0cm}p{5.0cm}@{}", ["Displayed table/figure", "Generating code (src/saa\_xai/[revision/] or scripts/)", "Input artifact (run csv/)"], cross,
+                  notes="double-column table*; one command for everything: scripts/run_revision.py --profile full --seeds 30")
     ctx.save_keys(keys)
 
 

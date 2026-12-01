@@ -41,14 +41,25 @@ the six SCM domains.
 * `paper_build_v040/generated/missing_keys.txt` lists contract keys without value (should be empty
   for the FULL).
 
-### Time and disk (measured on the development machine: 20 logical CPUs, RTX 3060, 64 GB RAM)
-See the pilot timings recorded in `INTERFACE_RESULTADOS.md` / the final report. Planning figures:
-the v0.3.4 FULL took 210.5 h of sequential block time; v0.4.0 adds ≈ 15–20 % per block (scores on
-assurance-train, 128/32-run shift, supervised comparators). With 12 workers the `main` stage needs
-roughly 1–1.5 days of wall-clock time, `gatecal` about the same order, `mc` about 1 h, `analyses`
-about 30–60 min and `artifacts` seconds. Disk: about 20 GB for `main` (shards + merged copy), 15 GB for
-`gatecal`, < 1 GB for the rest; reserve **≥ 50 GB**. After `RUN_STATUS.json` reports SUCCESS the
-`*_shards/` folders may be deleted (they are only needed to resume).
+### Time and disk (development machine: 20 logical CPUs, RTX 3060 12 GB, 64 GB RAM, Windows)
+Pilot blocks with the final v0.4.0 code (CUDA backend): credit_scm/logistic/seed 1 = 260 s
+(v0.3.4: 224 s, ×1.16); credit_scm/random_forest/seed 1 = 2 337 s (v0.3.4: 1 853 s, ×1.26, measured while other jobs shared the CPU; 30 % of it is the shift stage, now with 128/32 runs); breast_cancer_real/logistic/seed 1 = 155 s (v0.3.4 log: 813 s);
+gate-cal scaling credit_scm/logistic/seed 1 = 415 s (×1.6 of the FULL block, no shift);
+MC study, one logistic block (2 400 candidates) = 68 s; DEMO (all stages, CPU) = 77 s.
+Stage timings are recorded in `runtime_metrics.csv` (`seconds_generation`, `seconds_baselines`, ...).
+
+| Stage | Sequential block time (estimate) | Wall-clock with 12 workers (estimate) | Disk |
+|---|---|---|---|
+| `main` (900 blocks) | v0.3.4 took 210.5 h; ×1.15–1.25 → ≈ 240–265 h | ≈ 24–32 h | ≈ 20 GB (shards + merged) |
+| `gatecal` (540 blocks) | SCM part of v0.3.4 = 177.5 h; ×1.4–1.6 → ≈ 250–285 h | ≈ 25–35 h | ≈ 16 GB |
+| `mc` (54 blocks, 6 workers) | ≈ 4–6 h | ≈ 1 h | < 1 GB |
+| `analyses` | — | ≈ 30–60 min | < 1 GB |
+| `artifacts` | — | seconds | < 50 MB |
+
+Total ≈ 2–3 days of wall-clock time; reserve **≥ 60 GB** of free disk. Random-forest blocks dominate
+(61 % of the v0.3.4 block time; the longest 5-seed shard is ≈ 3.5–4.5 h). After `RUN_STATUS.json`
+reports SUCCESS the `*_shards/` folders may be deleted (they are only needed to resume).
+Use a new `--output-dir` if you change `--seeds` (shard folders are keyed by seed range).
 
 ## Code Ocean / DEMO
 ```bash
