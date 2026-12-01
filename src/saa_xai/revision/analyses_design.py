@@ -1,0 +1,578 @@
+"""A priori design, overlap/reconstruction, MC label stability, oracle sensitivity, i.i.d., stage decomposition."""
+from __future__ import annotations
+
+import itertools
+import math
+
+import numpy as np
+import pandas as pd
+from scipy.stats import hypergeom
+from sklearn.metrics import roc_auc_score
+
+from ..metrics import actionability_aurc, selective_metrics
+from ..risk_control import GateCertificate, ThresholdCertificate, certify_thresholds, fixed_threshold_grid, release_mask
+from ..rng import derived_seed
+from .common import Ctx, cluster_bootstrap_macro, macro_value
+from .data import ALPHAS, EVIDENCE, GENERATOR_LABEL, GENERATOR_SHORT, PRIMARY, SIGNAL_SHORT, scope_of
+from .refit import build_family_cache, certify_cached, certify_family, evaluate_certification, fit_scores, iter_families, refit_all_blocks
+from .tables import dec, integer, pct, write_tabular
+
+ALPHA_NAME = {0.05: "AlphaFive", 0.075: "AlphaSevenHalf", 0.1: "AlphaTen", 0.15: "AlphaFifteen"}
+
+
+# ------------------------------------------------------------------ A04 design
+def zero_failure_n(alpha: float, m: int, delta: float) -> int:
+    """Smallest n with 1-(delta/m)^(1/n) <= alpha (zero observed failures)."""
+    return int(math.ceil(math.log(delta / m) / math.log(1.0 - alpha) - 1e-12))
+
+
+def wilcoxon_exact_distribution(n: int) -> pd.DataFrame:
+    counts: dict[int, int] = {}
+    for signs in itertools.product((0, 1), repeat=n):
+        w = sum(r for r, s in zip(range(1, n + 1), signs) if s)
+        counts[w] = counts.get(w, 0) + 1
+    total = 2 ** n
+    rows = []
+    for w in sorted(counts):
+        p_ge = sum(c for ww, c in counts.items() if ww >= w) / total
+        rows.append({"n_domains": n, "W_plus": w, "patterns": counts[w], "p_one_sided_ge": p_ge})
+    return pd.DataFrame(rows)
+
+
+def design(ctx: Ctx) -> None:
+    keys = ctx.keys("A04_design")
+    wil = wilcoxon_exact_distribution(6)
+    wil.to_csv(ctx.csv("design_wilcoxon.csv"), index=False)
+    pmin = float(wil.p_one_sided_ge.min())
+    keys.add("ResMinPWilcoxon", pmin, "pval")
+    holm = pd.DataFrame({"family_size": np.arange(1, 121)})
+    holm["min_holm_p"] = np.minimum(1.0, holm.family_size * pmin)
+    holm.to_csv(ctx.csv("design_holm.csv"), index=False)
+    keys.add("ResMinHolmOriginal", float(holm.loc[holm.family_size == 120, "min_holm_p"].iloc[0]), "pval")
+    keys.add("ResMaxTestsHolmSignif", int(holm.loc[holm.min_holm_p <= 0.05, "family_size"].max()), "int")
+    zf = []
+    for delta in (0.05, 0.10):
+        for a in ALPHAS:
+            for m in range(1, 7):
+                n = zero_failure_n(a, m, delta)
+                zf.append({"delta": delta, "alpha": a, "m": m, "n_zero_failure": n, "upper_at_n": 1 - (delta / m) ** (1 / n)})
+    zf = pd.DataFrame(zf)
+    zf.to_csv(ctx.csv("design_zero_failure.csv"), index=False)
+    for a, name in ALPHA_NAME.items():
+        keys.add(f"ResZeroFailN{name}", zero_failure_n(a, 6, ctx.delta), "int")
+    keys.add("ResZeroFailNAlphaFiveMOne", zero_failure_n(0.05, 1, ctx.delta), "int")
+    body = []
+    for a in ALPHAS:
+        row = [f"{a:g}".replace("0.", ".")] + [integer(zero_failure_n(a, m, 0.05)) for m in range(1, 7)] + [integer(zero_failure_n(a, 6, 0.10))]
+        body.append(row)
+    write_tabular(ctx.table("rev_zero_failure_grid.tex"), "lrrrrrrr", [r"$\alpha$"] + [f"$m={m}$" for m in range(1, 7)] + [r"$m=6$, $\delta=.10$"], body,
+                  notes="smallest released gate-cal n with zero failures such that the Bonferroni CP bound <= alpha; delta=.05 unless stated")
+    # Generator feasibility from gate-cal labels.
+    lab = ctx.run.labels
+    gc = lab[lab.split == "gate_cal"]
+    fam = gc.groupby(["dataset", "model", "seed", "generator"]).agg(n=("actionable", "size"), actionable=("actionable", "sum")).reset_index()
+    fam["scope"] = fam.dataset.map(scope_of)
+    for a in ALPHAS:
+        req = zero_failure_n(a, 6, ctx.delta)
+        fam[f"feasible_{a}"] = fam.actionable >= max(req, ctx.min_gate_accept)
+    fam.to_csv(ctx.csv("design_generator_feasibility_families.csv"), index=False)
+    rows = []
+    for (scope, g), sub in fam.groupby(["scope", "generator"]):
+        row = {"scope": scope, "generator": g, "families": len(sub), "actionable_rate": sub.actionable.sum() / sub.n.sum(), "mean_actionable": sub.actionable.mean(),
+               "max_actionable": int(sub.actionable.max()), "mean_gate_cal_n": sub.n.mean(), "min_gate_cal_n": int(sub.n.min()), "max_gate_cal_n": int(sub.n.max())}
+        for a in ALPHAS:
+            row[f"feasible_fraction_{a}"] = sub[f"feasible_{a}"].mean()
+        rows.append(row)
+    gf = pd.DataFrame(rows)
+    gf.to_csv(ctx.csv("design_generator_feasibility.csv"), index=False)
+    prim = gf[gf.scope == "Primary"].set_index("generator")
+    for g, short in GENERATOR_SHORT.items():
+        if g in prim.index:
+            keys.add(f"ResGcActRate{short}", prim.loc[g, "actionable_rate"], "pct3")
+    if "care_reference" in prim.index:
+        keys.add("ResGcFeasibleAlphaFiveCare", prim.loc["care_reference", "feasible_fraction_0.05"], "pct3")
+    for g in ("causal_moea_reference", "face_reference", "nearest_positive", "icarma_objective_reproduction_2026"):
+        if g in prim.index:
+            keys.add(f"ResGcMaxActionable{GENERATOR_SHORT[g]}", prim.loc[g, "max_actionable"], "int")
+    base = ctx.run.baseline
+    s15 = base[(base.scope == "Primary") & (base.method == "SAA") & np.isclose(base.alpha, 0.15)]
+    per_gen = s15.groupby("generator").coverage.max()
+    keys.add("ResGenNeverCertifyCount", int((per_gen <= 0).sum()), "int")
+    real = gf[gf.scope == "Proxy"]
+    size = fam[fam.scope == "Proxy"].groupby("dataset").n.agg(["min", "max"])
+    size.to_csv(ctx.csv("design_real_gatecal.csv"))
+    for d, name in (("iris_real", "Iris"), ("wine_real", "Wine"), ("breast_cancer_real", "Breast"), ("diabetes_binarized_real", "Diabetes")):
+        if d in size.index:
+            if name != "Iris":
+                keys.add(f"ResGcSize{name}Min", size.loc[d, "min"], "int")
+            keys.add(f"ResGcSize{name}Max", size.loc[d, "max"], "int")
+    keys.add("ResMinGateAccept", ctx.min_gate_accept, "int")
+    ctx.save_keys(keys)
+    body = []
+    order = ["care_reference", "individualized_causal_oracle", "icarma_objective_reproduction_2026", "causal_moea_reference", "face_reference", "nearest_positive"]
+    for g in order:
+        if g not in prim.index:
+            continue
+        r = prim.loc[g]
+        body.append([GENERATOR_LABEL[g], pct(r.actionable_rate, 1), dec(r.mean_actionable, 1), integer(r.max_actionable)] + [pct(r[f"feasible_fraction_{a}"], 1) for a in ALPHAS])
+    write_tabular(ctx.table("rev_generator_feasibility.tex"), "lrrrrrrr", ["Generator", r"Act.\ rate", "Mean act.", "Max act.", r"$.05$", r"$.075$", r"$.10$", r"$.15$"], body,
+                  notes="known-SCM gate-cal: % actionable, mean/max actionable per family (n<=100); % families with at least n_zero-failure(alpha, m=6) actionable candidates (necessary condition)")
+
+
+# ------------------------------------------------------------------ A07 overlap
+RULE_IR = 0.80
+
+
+def _rule(frame: pd.DataFrame) -> np.ndarray:
+    return ((frame.individual_feasibility >= 1 - 1e-12) & (frame.cost_affordability >= math.exp(-1) - 1e-12) & (frame.implementation_robustness >= RULE_IR - 1e-12)).to_numpy()
+
+
+def _ablation_offline(ctx: Ctx, cand: pd.DataFrame, name: str, features: list[str]) -> pd.DataFrame:
+    scored = refit_all_blocks(cand, features=features, out_col="_score", raw_col=None)
+    res = evaluate_certification(scored, "_score", alphas=(0.05, 0.15), min_accept=ctx.min_gate_accept, delta=ctx.delta, points=ctx.threshold_points, extra={"variant": name})
+    test = scored[scored.split == "test"]
+    auc = []
+    for d, b in test.groupby("dataset"):
+        fail = (~b.actionable.to_numpy(bool)).astype(int)
+        auc.append({"dataset": d, "variant": name, "auc": roc_auc_score(fail, b["_score"]) if 0 < fail.sum() < len(fail) else np.nan})
+    return res, pd.DataFrame(auc)
+
+
+def overlap(ctx: Ctx) -> None:
+    keys = ctx.keys("A07_overlap")
+    sc = ctx.scores()
+    rows = []
+    for scope in ("Primary", "Proxy"):
+        s = sc[sc.scope == scope]
+        rule = _rule(s)
+        y = s.actionable.to_numpy(bool)
+        rows.append({"scope": scope, "quantity": "IF==1 iff legal", "value": float(np.mean((s.individual_feasibility >= 1 - 1e-12).to_numpy() == s.legal.to_numpy(bool)))})
+        rows.append({"scope": scope, "quantity": "CA>=exp(-1) iff within budget", "value": float(np.mean((s.cost_affordability >= math.exp(-1) - 1e-12).to_numpy() == s.within_budget.to_numpy(bool)))})
+        rows.append({"scope": scope, "quantity": "corr(IR, s_hat)", "value": float(np.corrcoef(s.implementation_robustness, s.success_probability)[0, 1])})
+        rows.append({"scope": scope, "quantity": "rule accuracy", "value": float(np.mean(rule == y))})
+        rows.append({"scope": scope, "quantity": "rule sensitivity", "value": float(np.mean(rule[y])) if y.any() else np.nan})
+        rows.append({"scope": scope, "quantity": "rule specificity", "value": float(np.mean(~rule[~y])) if (~y).any() else np.nan})
+        rows.append({"scope": scope, "quantity": "actionable rate", "value": float(y.mean())})
+    ov = pd.DataFrame(rows)
+    ov.to_csv(ctx.csv("overlap_reconstruction.csv"), index=False)
+    get = lambda scope, q: float(ov[(ov.scope == scope) & (ov.quantity == q)].value.iloc[0])
+    keys.add("ResIfLegalAgreement", get("Primary", "IF==1 iff legal"), "pct3")
+    keys.add("ResCaBudgetAgreement", get("Primary", "CA>=exp(-1) iff within budget"), "pct3")
+    keys.add("ResIrSuccessCorr", get("Primary", "corr(IR, s_hat)"), "dec4")
+    keys.add("ResRuleAccuracy", get("Primary", "rule accuracy"), "pct3")
+    keys.add("ResRuleSensitivity", get("Primary", "rule sensitivity"), "pct3")
+    keys.add("ResRuleSpecificity", get("Primary", "rule specificity"), "pct3")
+    keys.add("ResRuleAccuracyProxy", get("Proxy", "rule accuracy"), "pct3")
+    test = sc[sc.split == "test"]
+    auc_rows = []
+    for d, b in test.groupby("dataset"):
+        fail = (~b.actionable.to_numpy(bool)).astype(int)
+        if not 0 < fail.sum() < len(fail):
+            continue
+        for sig in EVIDENCE:
+            auc_rows.append({"dataset": d, "signal": SIGNAL_SHORT[sig], "auc": roc_auc_score(fail, -b[sig].to_numpy(float))})
+        auc_rows.append({"dataset": d, "signal": "SAA", "auc": roc_auc_score(fail, b["saa"])})
+        auc_rows.append({"dataset": d, "signal": "rule", "auc": roc_auc_score(fail, (~_rule(b)).astype(float))})
+    sa = pd.DataFrame(auc_rows)
+    sa.to_csv(ctx.csv("overlap_signal_auc.csv"), index=False)
+    pa = sa[sa.dataset.isin(PRIMARY)].groupby("signal").auc.mean()
+    keys.add("ResAucSaaTestPrimary", pa.get("SAA", np.nan), "dec4")
+    for short in ("IR", "IF", "CA", "CC", "PL", "NE"):
+        keys.add(f"ResAucSignal{short.capitalize()}", pa.get(short, np.nan), "dec4")
+    # Joint ablations: use the run's ablation table when present, else offline refits.
+    abl = ctx.run.read("ablation_results.csv")
+    variants = {"SAA_full": EVIDENCE, "only_CC_PL_NE": ["causal_consistency", "plausibility", "nominal_effectiveness"],
+                "only_IF_CA_IR": ["individual_feasibility", "cost_affordability", "implementation_robustness"]}
+    results, aucs = [], []
+    cand = sc
+    for name, feats in variants.items():
+        res, auc = _ablation_offline(ctx, cand, name, feats)
+        results.append(res); aucs.append(auc)
+    # Deterministic rule as a certified gate.
+    rule_frame = cand.assign(_rule_score=np.where(_rule(cand), 0.0, 1.0))
+    results.append(evaluate_certification(rule_frame, "_rule_score", alphas=(0.05, 0.15), min_accept=ctx.min_gate_accept, delta=ctx.delta, points=ctx.threshold_points, extra={"variant": "rule_if_ca_ir"}))
+    joint = pd.concat(results, ignore_index=True)
+    joint.to_csv(ctx.csv("overlap_joint_ablation.csv"), index=False)
+    auc_df = pd.concat(aucs, ignore_index=True)
+    auc_df.to_csv(ctx.csv("overlap_joint_ablation_auc.csv"), index=False)
+    jp = joint[joint.dataset.isin(PRIMARY)]
+    def jv(variant, col, a=None):
+        sub = jp[jp.variant == variant]
+        if a is not None:
+            sub = sub[np.isclose(sub.alpha, a)]
+        else:
+            sub = sub[np.isclose(sub.alpha, 0.05)]
+        return macro_value(sub, col)
+    for variant, short in (("only_CC_PL_NE", "OnlyCcPlNe"), ("only_IF_CA_IR", "OnlyIfCaIr")):
+        keys.add(f"ResAuc{short}", float(auc_df[(auc_df.variant == variant) & auc_df.dataset.isin(PRIMARY)].auc.mean()), "dec4")
+        keys.add(f"ResAurc{short}", jv(variant, "aurc"), "dec4")
+        keys.add(f"ResCov{short}AlphaFifteen", jv(variant, "coverage", 0.15), "pct3")
+    keys.add("ResAurcRule", jv("rule_if_ca_ir", "aurc"), "dec4")
+    keys.add("ResCovRuleAlphaFifteen", jv("rule_if_ca_ir", "coverage", 0.15), "pct3")
+    ctx.save_keys(keys)
+    body = []
+    for scope in ("Primary", "Proxy"):
+        for q in ("IF==1 iff legal", "CA>=exp(-1) iff within budget", "rule accuracy", "rule sensitivity", "rule specificity"):
+            pass
+    labels = [("IF $=1$ $\\Leftrightarrow$ $L(r)$ (\\%)", "IF==1 iff legal", pct), ("CA $\\ge e^{-1}$ $\\Leftrightarrow$ $B(r)$ (\\%)", "CA>=exp(-1) iff within budget", pct),
+              ("corr(IR, $\\hat s_{128}$)", "corr(IR, s_hat)", dec), ("Rule accuracy (\\%)", "rule accuracy", pct), ("Rule sensitivity (\\%)", "rule sensitivity", pct),
+              ("Rule specificity (\\%)", "rule specificity", pct), ("Actionable rate (\\%)", "actionable rate", pct)]
+    for label, q, f in labels:
+        body.append([label, f(get("Primary", q)), f(get("Proxy", q))])
+    write_tabular(ctx.table("rev_overlap.tex"), "lrr", ["Quantity", "Known-SCM", "Proxy"], body, notes="all candidates of all roles; rule = IF=1 and CA>=exp(-1) and IR>=0.80")
+    body = []
+    abl_map = {"SAA_full": "All six signals", "only_CC_PL_NE": "CC, PL, NE only", "only_IF_CA_IR": "IF, CA, IR only", "rule_if_ca_ir": "Rule IF$\\wedge$CA$\\wedge$IR"}
+    for v, label in abl_map.items():
+        auc_v = float(auc_df[(auc_df.variant == v) & auc_df.dataset.isin(PRIMARY)].auc.mean()) if v in set(auc_df.variant) else float(pa.get("rule", np.nan))
+        body.append([label, dec(auc_v), dec(jv(v, "aurc")), pct(jv(v, "coverage", 0.05)), pct(jv(v, "coverage", 0.15))])
+    write_tabular(ctx.table("rev_joint_ablation.tex"), "lrrrr", ["Evidence set", "ROC-AUC", "AURC", r"Cov.\ $.05$", r"Cov.\ $.15$"], body,
+                  notes="known-SCM macro; refitted complete pipelines (risk model, Platt, thresholds, gate-cal certificate)")
+
+
+# ------------------------------------------------------------------ A08 label stability
+def _posterior_draws(succ_k, valid_k, n, draws, rng):
+    """Joint posterior predictive of (valid count, success count) and latent (p_valid, p_success)."""
+    pv = rng.beta(valid_k[:, None] + 0.5, n - valid_k[:, None] + 0.5, size=(succ_k.size, draws))
+    ps = rng.beta(succ_k[:, None] + 0.5, np.maximum(valid_k - succ_k, 0)[:, None] + 0.5, size=(succ_k.size, draws))
+    return pv, ps
+
+
+def label_stability(ctx: Ctx, *, draws: int = 200, replicates: int = 200) -> None:
+    keys = ctx.keys("A08_label_stability")
+    n = ctx.oracle_samples
+    sc = ctx.scores()
+    rng = np.random.default_rng(ctx.seed)
+    succ_k = np.rint(sc.success_probability.to_numpy(float) * n).astype(int)
+    valid_k = np.rint(sc.valid_fraction.to_numpy(float) * n).astype(int)
+    lb = (sc.legal.to_numpy(bool) & sc.within_budget.to_numpy(bool))
+    obs = sc.actionable.to_numpy(bool)
+    p_latent = np.zeros(len(sc))
+    chunk = 100_000
+    idx_lb = np.flatnonzero(lb)
+    for start in range(0, idx_lb.size, chunk):
+        ii = idx_lb[start:start + chunk]
+        pv, ps = _posterior_draws(succ_k[ii], valid_k[ii], n, draws, rng)
+        latent = (pv >= 0.95) & (pv * ps >= 0.80)
+        p_latent[ii] = latent.mean(axis=1)
+    flip = np.where(obs, 1 - p_latent, p_latent)
+    se = 1.96 * math.sqrt(0.8 * 0.2 / n)
+    near = lb & (np.abs(sc.success_probability.to_numpy(float) - 0.8) <= se)
+    out = sc[["dataset", "model", "seed", "split", "generator", "instance_id", "actionable"]].copy()
+    out["p_latent_actionable"] = p_latent; out["flip_probability"] = flip; out["near_threshold"] = near
+    summary = []
+    for scope in ("Primary", "Proxy"):
+        m = (sc.scope == scope).to_numpy()
+        summary.append({"scope": scope, "flip_prob_mean": flip[m].mean(), "uncertain_fraction": float(np.mean((p_latent[m] > 0.05) & (p_latent[m] < 0.95))),
+                        "near_threshold_fraction": float(near[m].mean()), "candidates": int(m.sum())})
+    sm = pd.DataFrame(summary)
+    sm.to_csv(ctx.csv("label_stability_summary.csv"), index=False)
+    p = sm.set_index("scope").loc["Primary"]
+    keys.add("ResLabelFlipProbMean", p.flip_prob_mean, "pct3")
+    keys.add("ResLabelUncertainFraction", p.uncertain_fraction, "pct3")
+    keys.add("ResNearThresholdFraction", p.near_threshold_fraction, "pct3")
+    # Propagation: posterior-predictive relabelling of gate-cal and test (scores fixed), recertification.
+    work = sc[sc.split.isin(["risk_cal", "gate_cal", "test"])].reset_index(drop=True)
+    cache = build_family_cache(work, "saa", points=ctx.threshold_points)
+    wk_s = np.rint(work.success_probability.to_numpy(float) * n).astype(int)
+    wk_v = np.rint(work.valid_fraction.to_numpy(float) * n).astype(int)
+    wk_lb = work.legal.to_numpy(bool) & work.within_budget.to_numpy(bool)
+    scope_arr = work.dataset.map(scope_of)
+    rep_rows = []
+    for r in range(replicates):
+        pv, ps = _posterior_draws(wk_s, wk_v, n, 1, rng)
+        kv = rng.binomial(n, pv[:, 0]); ks = rng.binomial(kv, ps[:, 0])
+        lab = wk_lb & (kv / n >= 0.95) & (ks / n >= 0.80)
+        for a in (0.05, 0.15):
+            res = certify_cached(cache, lab, alpha=a, delta=ctx.delta, min_accept=ctx.min_gate_accept)
+            res["scope"] = res.dataset.map(scope_of)
+            for scope, g in res.groupby("scope"):
+                rel = g[g.released > 0]
+                rep_rows.append({"replicate": r, "scope": scope, "alpha": a, "coverage": macro_value(g, "coverage"), "narr": macro_value(g, "narr"),
+                                 "violation_rate": float((rel.narr > a).mean()) if len(rel) else np.nan})
+    reps = pd.DataFrame(rep_rows)
+    reps.to_csv(ctx.csv("label_stability_certification.csv"), index=False)
+    for a, name in ((0.15, "AlphaFifteen"), (0.05, "AlphaFive")):
+        v = reps[(reps.scope == "Primary") & np.isclose(reps.alpha, a)].coverage
+        keys.add(f"ResCovResampledMean{name}", v.mean(), "pct3")
+        if a == 0.15:
+            keys.add("ResCovResampledLowAlphaFifteen", v.quantile(0.025), "pct3")
+            keys.add("ResCovResampledHighAlphaFifteen", v.quantile(0.975), "pct3")
+    ctx.save_keys(keys)
+    body = [["Mean label-flip probability", pct(sm.flip_prob_mean[0]), pct(sm.flip_prob_mean[1])],
+            [r"Posterior $P(\mathrm{actionable})\in(.05,.95)$", pct(sm.uncertain_fraction[0]), pct(sm.uncertain_fraction[1])],
+            [r"$|\hat s-0.80|\le 1.96\,\mathrm{SE}$", pct(sm.near_threshold_fraction[0]), pct(sm.near_threshold_fraction[1])]]
+    for a in (0.05, 0.15):
+        row = [f"Cov.\\ $\\alpha={a:g}$ under relabelling, mean [P2.5, P97.5]".replace("0.", ".")]
+        for scope in ("Primary", "Proxy"):
+            v = reps[(reps.scope == scope) & np.isclose(reps.alpha, a)].coverage
+            row.append(f"{pct(v.mean())} [{pct(v.quantile(.025))}, {pct(v.quantile(.975))}]")
+        body.append(row)
+    write_tabular(ctx.table("rev_label_stability.tex"), "lrr", ["Quantity (\\%)", "Known-SCM", "Proxy"], body,
+                  notes=f"Jeffreys posteriors from n={n} oracle executions; {replicates} posterior-predictive relabellings of gate-cal/test with fixed SAA scores")
+
+
+# ------------------------------------------------------------------ A10 sensitivity
+def sensitivity(ctx: Ctx) -> None:
+    keys = ctx.keys("A10_sensitivity")
+    sc = ctx.scores()
+    rows = []
+    s_hat = sc.success_probability.to_numpy(float); v_hat = sc.valid_fraction.to_numpy(float)
+    lb = sc.legal.to_numpy(bool) & sc.within_budget.to_numpy(bool)
+    for s_t in (0.70, 0.80, 0.90):
+        for v_t in (0.90, 0.95, 0.99):
+            y = lb & (v_hat >= v_t) & (s_hat >= s_t)
+            frame = sc.assign(_y=y)
+            scored = refit_all_blocks(frame, label="_y", out_col="_score", raw_col=None)
+            res = evaluate_certification(scored, "_score", alphas=ALPHAS, label="_y", min_accept=ctx.min_gate_accept, delta=ctx.delta, points=ctx.threshold_points)
+            res["s_threshold"] = s_t; res["v_threshold"] = v_t
+            fail = {scope: float(1 - y[(sc.scope == scope).to_numpy()].mean()) for scope in ("Primary", "Proxy")}
+            res["failure_rate_scope"] = res.dataset.map(lambda d: fail[scope_of(d)])
+            rows.append(res)
+    sens = pd.concat(rows, ignore_index=True)
+    sens.to_csv(ctx.csv("sensitivity_oracle_thresholds.csv"), index=False)
+    sp = sens[sens.dataset.isin(PRIMARY)]
+    def val(s_t, v_t, a, col="coverage"):
+        return macro_value(sp[np.isclose(sp.s_threshold, s_t) & np.isclose(sp.v_threshold, v_t) & np.isclose(sp.alpha, a)], col)
+    def fr(s_t, v_t):
+        sub = sp[np.isclose(sp.s_threshold, s_t) & np.isclose(sp.v_threshold, v_t)]
+        return float(sub.failure_rate_scope.iloc[0]) if len(sub) else np.nan
+    keys.add("ResFailRateSHatSeventy", fr(0.7, 0.95), "pct3")
+    keys.add("ResFailRateSHatNinety", fr(0.9, 0.95), "pct3")
+    keys.add("ResCovSaaSHatSeventyAlphaFive", val(0.7, 0.95, 0.05), "pct3")
+    keys.add("ResCovSaaSHatSeventyAlphaFifteen", val(0.7, 0.95, 0.15), "pct3")
+    keys.add("ResCovSaaSHatNinetyAlphaFifteen", val(0.9, 0.95, 0.15), "pct3")
+    keys.add("ResCovSaaVHatNinetyAlphaFifteen", val(0.8, 0.90, 0.15), "pct3")
+    keys.add("ResCovSaaVHatNinetyNineAlphaFifteen", val(0.8, 0.99, 0.15), "pct3")
+    body = []
+    for s_t in (0.70, 0.80, 0.90):
+        for v_t in (0.90, 0.95, 0.99):
+            body.append([f"{s_t:.2f}", f"{v_t:.2f}", pct(fr(s_t, v_t)), dec(val(s_t, v_t, 0.05, "aurc")), pct(val(s_t, v_t, 0.05)), pct(val(s_t, v_t, 0.15))])
+    write_tabular(ctx.table("rev_sens_oracle.tex"), "llrrrr", [r"$\tau_s$", r"$\tau_v$", "Fail.\\ rate", "AURC", r"Cov.\ $.05$", r"Cov.\ $.15$"], body,
+                  notes="known-SCM macro; label relabelled offline from persisted s_hat/v_hat, full SAA pipeline refitted per block")
+    # Certification parameters (original labels and scores).
+    crow = []
+    for delta in (0.05, 0.10):
+        for ma in (10, 20, 30):
+            res = evaluate_certification(sc, "saa", alphas=ALPHAS, min_accept=ma, delta=delta, points=ctx.threshold_points)
+            res["delta"] = delta; res["min_accept"] = ma
+            crow.append(res)
+    cert = pd.concat(crow, ignore_index=True)
+    cert.to_csv(ctx.csv("sensitivity_certification.csv"), index=False)
+    cp = cert[cert.dataset.isin(PRIMARY)]
+    def cv(delta, ma, a, col="coverage"):
+        return macro_value(cp[np.isclose(cp.delta, delta) & (cp.min_accept == ma) & np.isclose(cp.alpha, a)], col)
+    keys.add("ResCovSaaDeltaTenAlphaFive", cv(0.10, 20, 0.05), "pct3")
+    keys.add("ResCovSaaDeltaTenAlphaFifteen", cv(0.10, 20, 0.15), "pct3")
+    keys.add("ResCovSaaMinAcceptTenAlphaFifteen", cv(0.05, 10, 0.15), "pct3")
+    keys.add("ResCovSaaMinAcceptThirtyAlphaFifteen", cv(0.05, 30, 0.15), "pct3")
+    ctx.save_keys(keys)
+    body = [[f"{d:.2f}", str(ma)] + [pct(cv(d, ma, a)) for a in ALPHAS] for d in (0.05, 0.10) for ma in (10, 20, 30)]
+    write_tabular(ctx.table("rev_sens_cert.tex"), "llrrrr", [r"$\delta$", r"$n_{\min}$", r"Cov.\ $.05$", r"$.075$", r"$.10$", r"$.15$"], body,
+                  notes="known-SCM macro SAA coverage (%), original labels; delta = family confidence, n_min = min_gate_accept")
+
+
+# ------------------------------------------------------------------ A12 iid / dependence
+def hypergeom_upper(k: int, n: int, N: int, delta: float) -> float:
+    """Exact one-sided upper bound on the failure proportion K/N of a finite pool of N from a SRSWOR sample of n with k failures."""
+    if n == 0:
+        return 1.0
+    K = np.arange(k, N - (n - k) + 1)
+    cdf = hypergeom.cdf(k, N, K, n)
+    ok = K[cdf > delta]
+    return float(ok.max() / N) if ok.size else float(k / N)
+
+
+def make_hypergeom_certifier(pool_sizes_by_threshold):
+    def certifier(scores, failure, thresholds, *, alpha, delta, min_accept):
+        thresholds = np.unique(np.asarray(thresholds, float))
+        per = delta / thresholds.size
+        rows = []
+        for t in thresholds:
+            rel = scores <= t
+            n = int(rel.sum()); k = int(failure[rel].sum()) if n else 0
+            N = int(pool_sizes_by_threshold(t)) + n
+            upper = hypergeom_upper(k, n, N, per) if n else 1.0
+            rows.append(ThresholdCertificate(float(t), n, int(scores.size), k, k / n if n else float("nan"), upper, n / scores.size if scores.size else 0.0, n >= min_accept and upper <= alpha))
+        feasible = [r for r in rows if r.certified]
+        if not feasible:
+            return GateCertificate(alpha, delta, None, 0.0, 1.0, 0, int(scores.size), tuple(rows))
+        best = max(feasible, key=lambda r: (r.coverage, r.threshold))
+        return GateCertificate(alpha, delta, best.threshold, best.coverage, best.upper_risk_bound, best.accepted, int(scores.size), tuple(rows))
+    return certifier
+
+
+def iid(ctx: Ctx) -> None:
+    keys = ctx.keys("A12_iid")
+    run = ctx.run
+    # (ii) duplicates of factual vectors within each gate-cal family.
+    rec = run.read("candidate_recourses.csv", usecols=["dataset", "model", "seed", "split", "generator", "instance_id", "original"], filters={"split": ["gate_cal"]})
+    dup = rec.groupby(["dataset", "model", "seed", "generator"]).agg(n=("original", "size"), unique_ids=("instance_id", "nunique"), unique_vectors=("original", "nunique")).reset_index()
+    dup["duplicate_vectors"] = dup.n - dup.unique_vectors
+    dup["duplicate_ids"] = dup.n - dup.unique_ids
+    dup.to_csv(ctx.csv("iid_duplicates.csv"), index=False)
+    keys.add("ResDupFeatureRowsGatecalMax", int(dup.duplicate_vectors.max()) if len(dup) else 0, "int")
+    keys.add("ResDupFeatureRowsIris", int(dup[dup.dataset == "iris_real"].duplicate_vectors.sum()), "int")
+    del rec
+    # (iii) finite-population (hypergeometric) recertification; pool = gate-cal + test of the family.
+    sc = ctx.scores()
+    rows = []
+    for (dataset, model, seed), block in sc.groupby(["dataset", "model", "seed"], sort=False):
+        for generator, rc, gc, gcf, te, tey in iter_families(block, "saa"):
+            pool = lambda t, te=te: int((te <= t).sum())
+            for a in (0.05, 0.15):
+                r = certify_family(rc, gc, gcf, te, tey, alpha=a, delta=ctx.delta, min_accept=ctx.min_gate_accept, points=ctx.threshold_points, certifier=make_hypergeom_certifier(pool))
+                rows.append({"dataset": dataset, "model": model, "seed": seed, "generator": generator, "alpha": a, **r.__dict__})
+    hg = pd.DataFrame(rows)
+    hg.to_csv(ctx.csv("iid_finite_population.csv"), index=False)
+    keys.add("ResCovHypergeomAlphaFifteen", macro_value(hg[hg.dataset.isin(PRIMARY) & np.isclose(hg.alpha, .15)], "coverage"), "pct3")
+    keys.add("ResCovHypergeomAlphaFifteenProxy", macro_value(hg[~hg.dataset.isin(PRIMARY) & np.isclose(hg.alpha, .15)], "coverage"), "pct3")
+    # (iv) empirical validity of released certificates on the test split.
+    base = run.baseline
+    counts = sc[sc.split == "test"].groupby(["dataset", "model", "seed", "generator"]).size().rename("n_test").reset_index()
+    saa = base[base.method == "SAA"].merge(counts, on=["dataset", "model", "seed", "generator"])
+    saa = saa[saa.coverage > 0].copy()
+    saa["released"] = np.rint(saa.coverage * saa.n_test).astype(int)
+    saa["viol_alpha"] = saa.narr > saa.alpha
+    saa["viol_upper"] = saa.narr > saa.certified_upper_bound
+    from scipy.stats import binom
+    # Expected P(NARR_test > alpha) if the true conditional risk equalled the certified bound U.
+    saa["expected_viol_alpha_at_U"] = binom.sf(np.floor(saa.alpha * saa.released + 1e-9), saa.released, saa.certified_upper_bound)
+    saa.to_csv(ctx.csv("iid_empirical_validity.csv"), index=False)
+    ev = []
+    for (scope, a), g in saa.assign(scope=saa.dataset.map(scope_of)).groupby(["scope", "alpha"]):
+        ev.append({"scope": scope, "alpha": a, "families_released": len(g), "viol_alpha": g.viol_alpha.mean(), "viol_upper": g.viol_upper.mean(), "expected_viol_alpha_at_U": g.expected_viol_alpha_at_U.mean()})
+    evf = pd.DataFrame(ev, columns=["scope", "alpha", "families_released", "viol_alpha", "viol_upper", "expected_viol_alpha_at_U"])
+    evf.to_csv(ctx.csv("iid_empirical_validity_summary.csv"), index=False)
+    p15 = evf[(evf.scope == "Primary") & np.isclose(evf.alpha, 0.15)]
+    keys.add("ResEmpViolAlphaFifteen", p15.viol_alpha.iloc[0] if len(p15) else np.nan, "pct3")
+    keys.add("ResEmpViolUpperAlphaFifteen", p15.viol_upper.iloc[0] if len(p15) else np.nan, "pct3")
+    keys.add("ResEmpViolExpectedAlphaFifteen", p15.expected_viol_alpha_at_U.iloc[0] if len(p15) else np.nan, "pct3")
+    # (v) cluster bootstrap: seeds within domain, and seeds + test instances (Poisson weights).
+    s15 = base[(base.method == "SAA") & np.isclose(base.alpha, 0.15) & base.dataset.isin(PRIMARY)]
+    p, lo, hi = cluster_bootstrap_macro(s15, "coverage", B=ctx.bootstrap, seed=ctx.seed)
+    boot = [{"cluster": "seed", "point": p, "ci_low": lo, "ci_high": hi}]
+    test = sc[(sc.split == "test") & sc.dataset.isin(PRIMARY)].merge(
+        s15[["dataset", "model", "seed", "generator", "threshold"]], on=["dataset", "model", "seed", "generator"], how="left")
+    test["released"] = (test.saa <= test.threshold.fillna(-np.inf)).astype(float)
+    rng = np.random.default_rng(ctx.seed + 1)
+    seeds_by_dom = {d: np.unique(g.seed) for d, g in test.groupby("dataset")}
+    draws = []
+    groups = {d: {s: gg for s, gg in g.groupby("seed")} for d, g in test.groupby("dataset")}
+    for b in range(min(ctx.bootstrap, 500)):
+        dom_vals = []
+        for d, seeds in seeds_by_dom.items():
+            picks = rng.choice(seeds, size=seeds.size, replace=True)
+            num = den = 0.0
+            for s in picks:
+                gg = groups[d][s]
+                w = rng.poisson(1.0, size=len(gg))
+                num += float(np.sum(w * gg.released.to_numpy())); den += float(np.sum(w))
+            dom_vals.append(num / den if den else np.nan)
+        draws.append(np.nanmean(dom_vals))
+    boot.append({"cluster": "seed+instance", "point": p, "ci_low": float(np.quantile(draws, .025)), "ci_high": float(np.quantile(draws, .975))})
+    pd.DataFrame(boot).to_csv(ctx.csv("iid_cluster_bootstrap.csv"), index=False)
+    # (vi) ICC of the failure indicator across generators for the same source instance (gate-cal, known-SCM).
+    gcd = sc[(sc.split == "gate_cal") & sc.dataset.isin(PRIMARY)]
+    fail = (~gcd.actionable.to_numpy(bool)).astype(float)
+    grp = gcd.groupby(["dataset", "model", "seed", "instance_id"]).ngroup().to_numpy()
+    sizes = np.bincount(grp); sums = np.bincount(grp, weights=fail)
+    means = sums / sizes; grand = fail.mean()
+    k0 = (sizes.sum() - (sizes ** 2).sum() / sizes.sum()) / (sizes.size - 1)
+    msb = np.sum(sizes * (means - grand) ** 2) / (sizes.size - 1)
+    msw = np.sum((fail - means[grp]) ** 2) / (sizes.sum() - sizes.size)
+    icc = (msb - msw) / (msb + (k0 - 1) * msw)
+    keys.add("ResFailIccInstance", icc, "dec4")
+    ctx.save_keys(keys)
+    sb = pd.DataFrame(boot)
+    body = [["Max duplicated factual vectors in a gate-cal family", integer(dup.duplicate_vectors.max()), integer(dup[~dup.dataset.isin(PRIMARY)].duplicate_vectors.max())],
+            ["Duplicated instance identifiers", integer(dup.duplicate_ids.sum()), "--"],
+            [r"Cov.\ $.15$, Clopper--Pearson (\%)", pct(macro_value(s15, "coverage")), pct(macro_value(base[(base.method == "SAA") & np.isclose(base.alpha, .15) & ~base.dataset.isin(PRIMARY)], "coverage"))],
+            [r"Cov.\ $.15$, finite-population hypergeometric (\%)", pct(macro_value(hg[hg.dataset.isin(PRIMARY) & np.isclose(hg.alpha, .15)], "coverage")), pct(macro_value(hg[~hg.dataset.isin(PRIMARY) & np.isclose(hg.alpha, .15)], "coverage"))],
+            [r"Released families with NARR$_{\mathrm{test}}>\alpha$ (\%)", pct(p15.viol_alpha.iloc[0]) if len(p15) else "--", "--"],
+            [r"Expected if true risk $=U$ (\%)", pct(p15.expected_viol_alpha_at_U.iloc[0]) if len(p15) else "--", "--"],
+            [r"Released families with NARR$_{\mathrm{test}}>U$ (\%)", pct(p15.viol_upper.iloc[0]) if len(p15) else "--", "--"],
+            [r"95\% CI cov.\ $.15$, seed clusters (\%)", f"[{pct(sb.ci_low[0])}, {pct(sb.ci_high[0])}]", "--"],
+            [r"95\% CI cov.\ $.15$, seed+instance (\%)", f"[{pct(sb.ci_low[1])}, {pct(sb.ci_high[1])}]", "--"],
+            ["ICC of failure across generators (same instance)", dec(icc), "--"]]
+    write_tabular(ctx.table("rev_iid.tex"), "lrr", ["Diagnostic", "Known-SCM", "Proxy"], body, notes="alpha=.15 unless stated; finite pool = gate-cal plus test candidates of the family")
+
+
+# ------------------------------------------------------------------ R3.M1 stage decomposition
+def _largest_empirical_threshold(scores, actionable, alpha):
+    order = np.argsort(scores, kind="mergesort")
+    s = scores[order]; f = (~actionable[order]).astype(float)
+    cum = np.cumsum(f); n = np.arange(1, s.size + 1)
+    end = np.r_[s[1:] != s[:-1], True]
+    ok = end & (cum / n <= alpha)
+    return float(s[np.flatnonzero(ok).max()]) if ok.any() else None
+
+
+def stage_decomposition(ctx: Ctx) -> None:
+    keys = ctx.keys("R3M1_stage_decomposition")
+    sc = ctx.scores().copy()
+    sc["_signals_mean"] = 1.0 - sc[EVIDENCE].mean(axis=1)
+    sc["_rule"] = np.where(_rule(sc), 0.0, 1.0)
+    rows = []
+    for (dataset, model, seed), block in sc.groupby(["dataset", "model", "seed"], sort=False):
+        for generator, g in block.groupby("generator", sort=False):
+            rc = g[g.split == "risk_cal"]; gc = g[g.split == "gate_cal"]; te = g[g.split == "test"]
+            if len(rc) == 0 or len(te) == 0:
+                continue
+            y = te.actionable.to_numpy(bool)
+            gcf = (~gc.actionable.to_numpy(bool)).astype(int)
+            aurc_saa = actionability_aurc(te.saa.to_numpy(float), y)
+            aurc_sig = actionability_aurc(te._signals_mean.to_numpy(float), y)
+            aurc_rule = actionability_aurc(te._rule.to_numpy(float), y)
+            for a in (0.05, 0.15):
+                variants = {}
+                variants["a_rule_direct"] = (te._rule.to_numpy() == 0.0, aurc_rule)
+                r = certify_family(rc._signals_mean, gc._signals_mean, gcf, te._signals_mean, y, alpha=a, delta=ctx.delta, min_accept=ctx.min_gate_accept, points=ctx.threshold_points)
+                variants["a_signals_mean_certified"] = (te._signals_mean.to_numpy() <= (r.threshold if r.certified else -np.inf), aurc_sig)
+                variants["b_plugin_q_le_alpha"] = (te.saa.to_numpy() <= a, aurc_saa)
+                t = _largest_empirical_threshold(rc.saa.to_numpy(float), rc.actionable.to_numpy(bool), a)
+                variants["b_riskcal_empirical"] = (te.saa.to_numpy() <= (t if t is not None else -np.inf), aurc_saa)
+                thresholds = fixed_threshold_grid(rc.saa.to_numpy(float), points=min(ctx.threshold_points, max(2, len(rc))))
+                best = None
+                gsc = gc.saa.to_numpy(float)
+                for th in thresholds:
+                    rel = gsc <= th
+                    if rel.sum() >= 1 and gcf[rel].mean() <= a:
+                        if best is None or rel.mean() > best[1] or (rel.mean() == best[1] and th > best[0]):
+                            best = (th, rel.mean())
+                variants["b_gatecal_empirical"] = (te.saa.to_numpy() <= (best[0] if best else -np.inf), aurc_saa)
+                k = max(1, int(round(0.10 * len(te))))
+                top = np.zeros(len(te), bool); top[np.argsort(te.saa.to_numpy(float), kind="mergesort")[:k]] = True
+                variants["b_top10pct"] = (top, aurc_saa)
+                r = certify_family(rc.saa, gc.saa, gcf, te.saa, y, alpha=a, delta=ctx.delta, min_accept=ctx.min_gate_accept, points=ctx.threshold_points)
+                variants["c_saa_certified"] = (te.saa.to_numpy() <= (r.threshold if r.certified else -np.inf), aurc_saa)
+                for name, (rel, aurc) in variants.items():
+                    m = selective_metrics(y, rel)
+                    rows.append({"dataset": dataset, "model": model, "seed": seed, "generator": generator, "alpha": a, "variant": name, "aurc": aurc,
+                                 "coverage": m.actionability_coverage, "narr": m.non_actionable_recommendation_rate, "released": m.released,
+                                 "violation": (m.non_actionable_recommendation_rate > a) if m.released else np.nan})
+    st = pd.DataFrame(rows)
+    st.to_csv(ctx.csv("stage_decomposition.csv"), index=False)
+    sp = st[st.dataset.isin(PRIMARY)]
+    def v(variant, a, col):
+        sub = sp[(sp.variant == variant) & np.isclose(sp.alpha, a)]
+        if col == "violation":
+            rel = sub[sub.released > 0]
+            return float(rel.violation.astype(float).mean()) if len(rel) else np.nan
+        return macro_value(sub, col)
+    keys.add("ResStageSignalsAurcPrimary", v("a_signals_mean_certified", 0.05, "aurc"), "dec4")
+    keys.add("ResStageSignalsCovAlphaFifteen", v("a_signals_mean_certified", 0.15, "coverage"), "pct3")
+    keys.add("ResStageUncertCovAlphaFive", v("b_riskcal_empirical", 0.05, "coverage"), "pct3")
+    keys.add("ResStageUncertCovAlphaFifteen", v("b_riskcal_empirical", 0.15, "coverage"), "pct3")
+    keys.add("ResStageUncertViolAlphaFive", v("b_riskcal_empirical", 0.05, "violation"), "pct3")
+    keys.add("ResStageUncertViolAlphaFifteen", v("b_riskcal_empirical", 0.15, "violation"), "pct3")
+    keys.add("ResStageFullViolAlphaFifteen", v("c_saa_certified", 0.15, "violation"), "pct3")
+    keys.add("ResStageFullViolAlphaFive", v("c_saa_certified", 0.05, "violation"), "pct3")
+    keys.add("ResStagePluginViolAlphaFifteen", v("b_plugin_q_le_alpha", 0.15, "violation"), "pct3")
+    keys.add("ResStageRuleViolAlphaFifteen", v("a_rule_direct", 0.15, "violation"), "pct3")
+    ctx.save_keys(keys)
+    labels = {"a_rule_direct": "(a) Rule, no certification", "a_signals_mean_certified": "(a) Mean of signals + cert.",
+              "b_plugin_q_le_alpha": r"(b) Release if $\hat q\le\alpha$", "b_riskcal_empirical": "(b) Risk-cal empirical risk",
+              "b_gatecal_empirical": "(b) Gate-cal empirical risk", "b_top10pct": "(b) Top 10\\% by $\\hat q$", "c_saa_certified": "(c) SAA-XAI (certified)"}
+    body = [[lab, dec(v(k, 0.05, "aurc")), pct(v(k, 0.05, "coverage")), pct(v(k, 0.15, "coverage")), pct(v(k, 0.05, "violation")), pct(v(k, 0.15, "violation"))] for k, lab in labels.items()]
+    write_tabular(ctx.table("rev_stage_decomposition.tex"), "lrrrrr", ["Stage", "AURC", r"Cov.\ $.05$", r"Cov.\ $.15$", r"Viol.\ $.05$", r"Viol.\ $.15$"], body,
+                  notes="known-SCM macro (%); Viol. = % of families with release whose test NARR exceeds alpha")

@@ -1,0 +1,243 @@
+"""Worked example (R3 minor 1), protocol/reproducibility tables (R1.13, R3.M4), patch checks (R1.12)."""
+from __future__ import annotations
+
+import importlib
+import math
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from ..calibration import logit, make_calibrator
+from ..config import load_config
+from ..domains import get_domain, primary_inference_domains
+from ..risk import ActionabilityRiskModel
+from ..risk_control import certify_thresholds, fixed_threshold_grid
+from ..rng import derived_seed, numpy_rng
+from ..splits import stratified_five_way_split
+from .common import Ctx
+from .compare_runs import PRE_PATCH_DOMAINS, compare_baseline, compare_candidates, compare_statistics, summarize
+from .data import EVIDENCE, RunData
+from .refit import pooled
+from .tables import dec, integer, pct, write_tabular
+
+
+# ------------------------------------------------------------------ A20 worked example
+def worked_example(ctx: Ctx, *, dataset="credit_scm", model="logistic", seed=1, generator="care_reference", alpha=0.15) -> None:
+    keys = ctx.keys("A20_worked_example")
+    sc = ctx.scores()
+    block = sc[(sc.dataset == dataset) & (sc.model == model) & (sc.seed == seed)]
+    if block.empty:
+        return
+    train = pooled(block, "assurance_train"); rc = pooled(block, "risk_cal")
+    rs = derived_seed(int(seed), dataset, model, "risk")
+    rm = ActionabilityRiskModel(seed=rs).fit(train[EVIDENCE].to_numpy(float), train.actionable.to_numpy(bool))
+    cal = make_calibrator("platt", seed=rs).fit(rm.predict_failure_probability(rc[EVIDENCE].to_numpy(float)), (~rc.actionable.to_numpy(bool)).astype(int))
+    scaler = rm._pipeline.named_steps["scale"]; lr = rm._pipeline.named_steps["logistic"]
+    g = block[block.generator == generator]
+    rcg = g[g.split == "risk_cal"]; gcg = g[g.split == "gate_cal"]; te = g[g.split == "test"]
+    score = lambda f: cal.transform(rm.predict_failure_probability(f[EVIDENCE].to_numpy(float)))
+    thresholds = fixed_threshold_grid(score(rcg), points=min(ctx.threshold_points, max(2, len(rcg))))
+    cert = certify_thresholds(score(gcg), (~gcg.actionable.to_numpy(bool)).astype(int), thresholds, alpha=alpha, delta=ctx.delta, min_accept=ctx.min_gate_accept)
+    te_scores = score(te)
+    released = te_scores <= cert.threshold if cert.threshold is not None else np.zeros(len(te), bool)
+    pick = int(np.argmin(np.where(released, te_scores, np.inf))) if released.any() else int(np.argmin(te_scores))
+    row = te.iloc[pick]
+    x = row[EVIDENCE].to_numpy(float)
+    z = (x - scaler.mean_) / scaler.scale_
+    eta = float(lr.intercept_[0] + z @ lr.coef_[0])
+    raw = 1 / (1 + math.exp(-eta))
+    if cal._model is not None:
+        a_p, b_p = float(cal._model.coef_[0, 0]), float(cal._model.intercept_[0])
+    else:
+        a_p, b_p = float("nan"), float("nan")
+    cal_risk = float(cal.transform(np.asarray([raw]))[0])
+    decision = "Action" if (cert.threshold is not None and cal_risk <= cert.threshold) else "Abstain"
+    steps = []
+    short = ["IF", "CC", "PL", "NE", "CA", "IR"]
+    for k, sig in enumerate(EVIDENCE):
+        steps.append({"step": "1 signal", "quantity": short[k], "value": x[k], "detail": f"z={z[k]:.4f}; coef={lr.coef_[0][k]:.4f}; mean={scaler.mean_[k]:.4f}; sd={scaler.scale_[k]:.4f}"})
+    steps += [{"step": "2 logit", "quantity": "eta = b0 + sum coef*z", "value": eta, "detail": f"b0={lr.intercept_[0]:.4f}"},
+              {"step": "3 raw risk", "quantity": "sigmoid(eta)", "value": raw, "detail": ""},
+              {"step": "4 Platt", "quantity": "sigmoid(a*logit(p)+b)", "value": cal_risk, "detail": f"a={a_p:.4f}; b={b_p:.4f}"},
+              {"step": "5 threshold", "quantity": f"certified threshold (alpha={alpha:g})", "value": cert.threshold if cert.threshold is not None else float("nan"), "detail": f"U={cert.upper_risk_bound:.4f}; gate-cal accepted={cert.accepted}/{cert.candidates_tested}; m={len(cert.certificates)}"},
+              {"step": "6 decision", "quantity": "release if q <= threshold", "value": float(decision == "Action"), "detail": decision},
+              {"step": "7 oracle", "quantity": "s_hat_128 / label", "value": float(row.success_probability), "detail": "actionable" if bool(row.actionable) else "non-actionable"}]
+    pd.DataFrame(steps).assign(dataset=dataset, model=model, seed=seed, generator=generator, instance_id=row.instance_id).to_csv(ctx.csv("worked_example.csv"), index=False)
+    for k, s in enumerate(short):
+        keys.add(f"ResExSignal{s.capitalize()}", x[k], "dec4")
+    keys.add("ResExLogit", eta, "dec4"); keys.add("ResExRawRisk", raw, "dec4"); keys.add("ResExCalRisk", cal_risk, "dec4")
+    keys.add("ResExThreshold", cert.threshold if cert.threshold is not None else float("nan"), "dec4")
+    keys.add("ResExDecision", decision, "text")
+    keys.add("ResExOracleSuccess", float(row.success_probability), "dec4")
+    keys.add("ResExOracleLabel", "actionable" if bool(row.actionable) else "non-actionable", "text")
+    ctx.save_keys(keys)
+    body = []
+    for k, s in enumerate(short):
+        body.append([f"Signal {s}", dec(x[k]), f"$z={z[k]:.3f}$, $w={lr.coef_[0][k]:.3f}$"])
+    body += [["Linear predictor $\\eta$", dec(eta), f"$w_0={lr.intercept_[0]:.3f}$"], ["Raw risk $\\sigma(\\eta)$", dec(raw), ""],
+             ["Platt-calibrated risk $\\hat q$", dec(cal_risk), f"$a={a_p:.3f}$, $b={b_p:.3f}$"],
+             [f"Certified threshold ($\\alpha={alpha:g}$)".replace("0.", "."), dec(cert.threshold) if cert.threshold is not None else "none", f"$U={cert.upper_risk_bound:.3f}$, $n={cert.accepted}$"],
+             ["Decision", decision, ""], ["Oracle $\\hat s_{128}$ / label", dec(row.success_probability), "actionable" if bool(row.actionable) else "non-actionable"]]
+    write_tabular(ctx.table("rev_worked_example.tex"), "lrl", ["Step", "Value", "Detail"], body,
+                  notes=f"{dataset}, {model}, seed {seed}, {generator}, test candidate {row.instance_id}")
+
+
+# ------------------------------------------------------------------ A16 protocol tables + signal definitions
+SIGNAL_DEFINITIONS = [
+    ("IF", "Individual feasibility", r"$1$ if $L(r)$; otherwise $\max\{0,\,1-|\mathcal V(r)|/\max(1,|C(r)|)\}$, $\mathcal V$ = violated constraint checks (bounds, immutability, direction, step), $C$ = directly changed features"),
+    ("CC", "Causal consistency", r"$\exp(-5\,\mathrm{RMSE}_j[(x'_j-\tilde x_j)/(u_j-l_j)])$, $\tilde x$ = SCM counterfactual of $x$ under the candidate's direct intervention"),
+    ("PL", "Data plausibility", r"$\exp(-\bar d_k(x')/d_0)$, $\bar d_k$ = mean distance to the $k=15$ nearest predictor-train points after median/IQR standardisation, $d_0$ = median positive within-train $k$NN distance"),
+    ("NE", "Nominal effectiveness", r"$p_f(y=1\mid x')$, predictor probability of the target class at the proposed state"),
+    ("CA", "Cost affordability", r"$\exp(-c(r)/b)$, $c(r)=\sum_j w_j|\Delta_j|/(u_j-l_j)$ over direct actions, $b$ = budget ($\mathbb 1[c=0]$ if $b=0$)"),
+    ("IR", "Implementation robustness", r"$\frac1{32}\sum_{t=1}^{32}\mathbb 1[\text{valid}(x^{(t)})\wedge f(x^{(t)})=1]$, $x^{(t)}$ = SCM propagation of the direct action plus $\mathcal N(0,(\sigma_e(u_j-l_j))^2)$ noise; invalid states count as failures"),
+]
+
+
+def _scm_equation(domain) -> list[str]:
+    lines = []
+    names = domain.feature_names
+    W = domain.scm.weights; b = domain.scm.intercept; s = domain.scm.noise_std
+    for j, name in enumerate(names):
+        terms = [f"{W[j, k]:+.2f}\\,{names[k].replace('_', chr(92) + '_')}" for k in range(j) if W[j, k] != 0]
+        rhs = (f"{b[j]:.2f}" if b[j] else "") + (" " + " ".join(terms) if terms else "")
+        lines.append(f"${name.replace('_', chr(92) + '_')} := {rhs.strip() or '0'} + U_{{{j}}}$, $U_{{{j}}}\\sim\\mathcal N(0,{s[j]:.2f}^2)$")
+    return lines
+
+
+def protocol_tables(ctx: Ctx, config_path: Path | None = None) -> None:
+    keys = ctx.keys("A16_protocol")
+    cfg = load_config(config_path) if config_path else None
+    exp = cfg.experiment if cfg else {}
+    write_tabular(ctx.table("rev_signal_definitions.tex"), "llp{9cm}", ["Signal", "Name", "Exact definition (as implemented in \\texttt{evidence.py})"],
+                  [[a, b, c] for a, b, c in SIGNAL_DEFINITIONS], notes="all signals in [0,1], higher = more favourable; risk model uses standardised signals")
+    eq_rows, cons_rows = [], []
+    ratios = []
+    for name in primary_inference_domains():
+        d = get_domain(name)
+        eqs = _scm_equation(d)
+        target = f"kind={d.target_kind}; $w=({', '.join(f'{v:.2f}' for v in d.target_weights)})$, bias ${d.target_bias:.2f}$"
+        eq_rows.append([name.replace("_", "\\_"), " \\newline ".join(eqs), target])
+        ctxd = d.context
+        for c in ctxd.constraints:
+            cons_rows.append([name.replace("_", "\\_"), c.name.replace("_", "\\_"), "yes" if c.mutable else "no", c.direction, "--" if c.step is None else f"{c.step:g}", f"{c.cost_weight:g}", f"[{c.lower:g}, {c.upper:g}]", f"{ctxd.budget:g}", f"{ctxd.execution_noise_scale:g}"])
+        X, _ = d.sample(20000, np.random.default_rng(12345))
+        sd = X.std(axis=0)
+        for j, c in enumerate(ctxd.constraints):
+            if c.mutable:
+                ratios.append(ctxd.execution_noise_scale * (c.upper - c.lower) / sd[j])
+    write_tabular(ctx.table("rev_scm_equations.tex"), "lp{9.5cm}p{4.5cm}", ["Domain", "Structural equations (topological order)", "Label mechanism"], eq_rows,
+                  notes="known SCMs; support [-4.5, 4.5] per feature; factual draws by rejection sampling inside the support; target y=1[score>=0] (domains.py)")
+    write_tabular(ctx.table("rev_constraints.tex"), "llllllllll"[:9], ["Domain", "Feature", "Mutable", "Direction", "Step", "Cost $w_j$", "Bounds", "Budget $b$", "Noise $\\sigma_e$"], cons_rows,
+                  notes="execution noise s.d. = sigma_e x (upper - lower)")
+    keys.add("ResExecNoiseSdMin", float(min(ratios)), "num2", note="execution-noise s.d. / empirical feature s.d. (mutable SCM features)")
+    keys.add("ResExecNoiseSdMax", float(max(ratios)), "num2")
+    proxy = [["Feature subset", "first 8 columns in dataset order (Iris: 4); first column immutable, others mutable, direction any, no step, cost weight 1"],
+             ["Structural proxy", "linear-Gaussian SCM fitted on predictor-train by least squares in column order (column $j$ regressed on columns $<j$); residual s.d. floor $10^{-3}$"],
+             ["Bounds", "predictor-train min/max padded by $\\max(0.25, 0.05\\,\\mathrm{range})$"],
+             ["Budget / noise", "budget 1.15; execution-noise scale 0.08"],
+             ["Binary tasks", "Breast Cancer: original target; Wine and Iris: classes 0 vs 1; Diabetes: $y=1[\\text{target}\\ge140]$"],
+             ["Sampling", "all rows used once (no bootstrap), stratified 5-way split; shift = +magnitude x IQR on mutable features of held-out test rows, clipped"]]
+    write_tabular(ctx.table("rev_proxy_protocol.tex"), "lp{11cm}", ["Item", "Real-data stress benchmark procedure (structural proxy, not causal ground truth)"], proxy)
+    gs = exp.get("generator_settings", {})
+    bs = exp.get("baseline_settings", {})
+    hyp = [["Predictors", "LR: lbfgs, max\\_iter 3000; RF: 160 trees, n\\_jobs 1; HGB: sklearn defaults; all with random\\_state = seed"],
+           ["Risk model", "standardised 6 signals; logistic regression, $C=1$ (L2), max\\_iter 3000; label = protocol failure $1-Y_A$"],
+           ["Calibration", "Platt scaling on the logit of the raw risk, fitted on risk-cal (all generators pooled)"],
+           ["Threshold family", f"{exp.get('threshold_grid_points', 5)} risk-cal quantiles of the generator's own scores + release-all ($m\\le{int(exp.get('threshold_grid_points', 5)) + 1}$, duplicates removed)"],
+           ["Certificate", f"one-sided Clopper--Pearson, Bonferroni $\\delta/m$, $\\delta={exp.get('confidence_delta', 0.05)}$, min accepted {exp.get('min_gate_accept', 20)}; largest-coverage certified threshold"],
+           ["Oracle", f"{exp.get('oracle_samples', 128)} executions; $\\hat s\\ge{exp.get('oracle_success_threshold', 0.8)}$, $\\hat v\\ge0.95$, legal, within budget"],
+           ["Evidence", f"IR with {exp.get('robustness_samples', 32)} executions; plausibility $k={exp.get('plausibility_neighbors', 15)}$"],
+           ["Shift (v0.4.0)", f"oracle {exp.get('shift_oracle_samples', exp.get('oracle_samples', 128))} / IR {exp.get('shift_robustness_samples', exp.get('robustness_samples', 32))} executions (v0.3.4: 64 / 16)"],
+           ["Generators", f"FACE $k$={gs.get('face_neighbors')}; CARE pop.\\ {gs.get('care_population')}, gen.\\ {gs.get('care_generations')}; causal oracle {gs.get('causal_oracle_candidates')} cand.; MOEA pop.\\ {gs.get('moea_population')}, gen.\\ {gs.get('moea_generations')}; iCARMA {gs.get('icarma_candidates')} cand., actionable frac.\\ {gs.get('icarma_actionable_fraction')}, pref.\\ $\\sigma$ {gs.get('icarma_preference_sigma')}"],
+           ["Comparators", f"reachable-set max states {bs.get('verification_max_states')}, {bs.get('verification_points_per_feature')} pts/feature; FRS {bs.get('frs_samples')} samples; ReachML {bs.get('reachml_responsiveness_samples')} samples; execution robustness {bs.get('execution_robustness_samples')}"],
+           ["Candidate cap", f"first {exp.get('max_recourse_instances_per_split')} predicted-unfavourable instances per role (shuffled stratified split order); one candidate per instance and generator"],
+           ["Seeds", "data: H(seed, domain, 'data'); split: H(seed, domain, 'split'); candidates/oracle/evidence: H(seed, role, generator, index, stage); H = SHA-256-derived 32-bit"],
+           ["Data", f"{exp.get('samples_per_domain')} factual rows per SCM block; split 40/20/15/15/10\\%"]]
+    write_tabular(ctx.table("rev_hyperparameters.tex"), "lp{12cm}", ["Component", "Setting (from code and configs/full.yaml)"], hyp)
+    cross = [["Main results (primary, proxy)", "revision/analyses\\_main.py::main\\_results", "baseline\\_results.csv"],
+             ["Statistics (original + post hoc)", "inference.py; analyses\\_main.py::statistics\\_keys", "statistical\\_tests*.csv"],
+             ["Risk--coverage, matched coverage", "analyses\\_main.py::matched\\_coverage", "risk\\_coverage.csv / candidate\\_scores.csv"],
+             ["Heterogeneity / CIs", "analyses\\_main.py::heterogeneity", "baseline\\_results.csv"],
+             ["Design / feasibility", "analyses\\_design.py::design", "actionability\\_labels.csv"],
+             ["Overlap / joint ablations", "analyses\\_design.py::overlap", "evidence + labels"],
+             ["Label stability", "analyses\\_design.py::label\\_stability", "labels + SAA scores"],
+             ["Oracle/certification sensitivity", "analyses\\_design.py::sensitivity", "evidence + labels"],
+             ["i.i.d. diagnostics", "analyses\\_design.py::iid", "candidate\\_recourses.csv, labels"],
+             ["Stage decomposition", "analyses\\_design.py::stage\\_decomposition", "evidence + labels + scores"],
+             ["Supervised comparators", "analyses\\_v040.py::supervised", "baseline\\_results.csv"],
+             ["ReachML aggregation", "analyses\\_v040.py::reachml\\_aggregation", "reachml\\_responsiveness.csv"],
+             ["Gate-cal scaling", "analyses\\_v040.py::gatecal\\_scaling", "gatecal\\_scaling\\_results.csv"],
+             ["Monte Carlo stability", "revision/mc\\_study.py; analyses\\_v040.py::mc\\_stability", "mc\\_*.csv"],
+             ["LOGO", "cross\\_generator.py; analyses\\_main.py::logo", "cross\\_generator\\_results.csv"],
+             ["Worked example", "analyses\\_misc.py::worked\\_example", "evidence + labels"],
+             ["Patch checks", "analyses\\_misc.py::patch\\_branch\\_check, patch\\_prepost", "results/full vs results/full\\_v040"],
+             ["Values / tables / figures", "scripts/build\\_paper\\_artifacts.py", "generated/values.tex, generated/tables, figures"]]
+    write_tabular(ctx.table("rev_crosswalk.tex"), "lll", ["Displayed item", "Script (src/saa\\_xai/...)", "Input artifact"], cross,
+                  notes="single command: scripts/run_revision.py (see docs/REPRODUCING_REVISION.md)")
+    ctx.save_keys(keys)
+
+
+# ------------------------------------------------------------------ A15 patch checks
+def patch_branch_check(ctx: Ctx, config_path: Path) -> None:
+    """Rebuild the ReachML ActionSet of every pre-patch block and count features where the patched branch would fire."""
+    keys = ctx.keys("A15_patch_check")
+    cfg = load_config(config_path)
+    exp = cfg.experiment
+    try:
+        reachml = importlib.import_module("reachml")
+    except ImportError:
+        ctx.notes.append("reachml not installed: patch branch check skipped")
+        return
+    rows = []
+    for dataset in [d for d in PRE_PATCH_DOMAINS if d in exp["domains"]]:
+        domain0 = get_domain(dataset)
+        for model in exp["models"]:
+            for seed in exp["seeds"]:
+                seed = int(seed)
+                X, y = domain0.sample(int(exp["samples_per_domain"]), numpy_rng(seed, dataset, "data"))
+                split = stratified_five_way_split(y, dict(exp["split_proportions"]), seed=derived_seed(seed, dataset, "split"))
+                domain = domain0.for_reference_data(X[split.predictor_train]) if hasattr(domain0, "for_reference_data") else domain0
+                Xp = X[split.predictor_train]
+                names = [str(c.name) for c in domain.context.constraints]
+                action_set = reachml.ActionSet(pd.DataFrame(Xp, columns=names))
+                fired = [names[j] for j, c in enumerate(domain.context.constraints) if c.step is None and bool(getattr(action_set[names[j]], "discrete", False))]
+                rows.append({"dataset": dataset, "model": model, "seed": seed, "features_where_patch_fires": "|".join(fired), "fires": bool(fired)})
+    pc = pd.DataFrame(rows)
+    pc.to_csv(ctx.csv("patch_check.csv"), index=False)
+    keys.add("ResPatchBlocksChecked", len(pc), "int")
+    keys.add("ResPatchBranchFired", int(pc.fires.sum()) if len(pc) else 0, "int")
+    ctx.save_keys(keys)
+
+
+def patch_prepost(ctx: Ctx, old_root: Path) -> None:
+    """Pre-patch (archived v0.3.4) vs re-execution under the final code for the 630 pre-patch blocks."""
+    keys = ctx.keys("P03_patch_prepost")
+    old = RunData(old_root)
+    new = ctx.run
+    diff = compare_baseline(old, new, domains=list(PRE_PATCH_DOMAINS), methods=None)
+    original = {"SAA", "no_gate", "random_matched_coverage_diagnostic", "cost", "distance", "predictive_uncertainty", "candidate_verification_control",
+                "reachable_set_verification_adapted_iclr2024", "feature_responsiveness_adapted_iclr2025", "reachml_responsiveness_official", "execution_robustness_control", "random"}
+    diff = diff[diff.method.isin(original)]
+    diff.to_csv(ctx.csv("patch_prepost_families.csv"), index=False)
+    summ = summarize(diff)
+    summ.to_csv(ctx.csv("patch_prepost_summary.csv"), index=False)
+    cand = compare_candidates(old, new, domains=list(PRE_PATCH_DOMAINS))
+    pd.DataFrame([{"file": k, **{kk: vv for kk, vv in v.items() if kk != "max_abs_diff"}, **{f"maxdiff_{c}": d for c, d in v["max_abs_diff"].items()}} for k, v in cand.items()]).to_csv(ctx.csv("patch_prepost_candidates.csv"), index=False)
+    stats = compare_statistics(old, new)
+    stats.to_csv(ctx.csv("patch_prepost_statistics.csv"), index=False)
+    def mx(method, col):
+        s = diff[diff.method == method][f"absdiff_{col}"]
+        return float(s.replace(np.inf, np.nan).max()) if len(s) else float("nan")
+    keys.add("ResPatchMaxAbsDiffCovReach", mx("reachml_responsiveness_official", "coverage"), "pct3")
+    keys.add("ResPatchMaxAbsDiffAurcReach", mx("reachml_responsiveness_official", "aurc"), "dec4")
+    keys.add("ResPatchMaxAbsDiffCovSaa", mx("SAA", "coverage"), "pct3")
+    keys.add("ResPatchFamiliesCompared", int(diff[diff.method == "SAA"].shape[0]), "int")
+    ctx.save_keys(keys)
+    body = []
+    for r in summ.sort_values(["scope", "method"]).itertuples():
+        if r.method in ("random_matched_coverage_diagnostic",):
+            continue
+        body.append([("SCM" if r.scope == "Primary" else "BC"), r.method.replace("_", "\\_"), integer(r.families), pct(r.max_absdiff_coverage), dec(r.max_absdiff_aurc), integer(r.n_diff_coverage), integer(r.n_diff_threshold)])
+    write_tabular(ctx.table("rev_patch_prepost.tex"), "llrrrrr", ["Arm", "Method", "Families", r"max$|\Delta|$ cov.", r"max$|\Delta|$ AURC", r"$n_{\neq}$ cov.", r"$n_{\neq}$ thr."], body,
+                  notes="630 pre-patch blocks (6 SCM + Breast Cancer x 3 models x 30 seeds): archived v0.3.4 vs v0.4.0 re-execution, all alphas")
