@@ -242,3 +242,60 @@ def test_revision_analyses_and_paper_build_run_on_smoke(smoke_run, tmp_path):
     assert (tmp_path / "paper" / "generated" / "tables" / "rev_stage_decomposition.tex").exists()
     with pytest.raises(SystemExit):
         bpa.build([out], tmp_path / "overleaf_copy")
+
+
+# ------------------------------------------------------------------ v1.2 audit corrections
+def test_values_tex_follows_contract_formats(smoke_run, tmp_path):
+    """E1: every macro definition in values.tex must use the declared format (int, pct3, pval, ...)."""
+    import re as _re
+    from saa_xai.revision.keys import FORMAT_PATTERNS
+    from saa_xai.revision.run_all import run_all
+    _, root = smoke_run
+    out = tmp_path / "analysis"
+    run_all(results=root, out=out, config=ROOT / "configs" / "full_smoke.yaml", bootstrap=20, replicates=2,
+            only=["main", "statistics", "design", "iid", "family_size", "dependence"])
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import build_paper_artifacts as bpa
+    bpa.build([out], tmp_path / "paper")
+    exact = pd.read_csv(tmp_path / "paper" / "generated" / "values_exact.csv", dtype=str, keep_default_na=False).set_index("key")
+    text = (tmp_path / "paper" / "generated" / "values.tex").read_text(encoding="utf-8")
+    defs = dict(_re.findall(r"\\def\\(Res[A-Za-z]+)\{(.*)\}", text))
+    assert len(defs) == len(exact) > 10
+    for key, value in defs.items():
+        fmt = exact.loc[key, "format"]
+        if fmt == "text" or value == "n/a":
+            continue
+        assert _re.fullmatch(FORMAT_PATTERNS[fmt], value), (key, value, fmt)
+    assert defs["ResMinGateAccept"] == "1"  # smoke config min_gate_accept=1 -> integer text
+
+
+def test_colspec_normalisation_is_compact_and_ragged():
+    from saa_xai.revision.tables import normalize_colspec
+    assert normalize_colspec("lrr") == r"@{}l@{\hspace{3pt}}r@{\hspace{3pt}}r@{}"
+    out = normalize_colspec("@{}p{2cm}p{3cm}@{}")
+    assert out.count(r">{\raggedright\arraybackslash}p{") == 2
+    assert normalize_colspec(out) == out
+
+
+def test_deff_one_equals_clopper_pearson():
+    from saa_xai.revision.analyses_design import make_deff_certifier
+    from saa_xai.risk_control import certify_thresholds
+    rng = np.random.default_rng(4)
+    scores = rng.uniform(size=200); failure = (rng.uniform(size=200) < scores * 0.3).astype(int)
+    thr = np.quantile(scores, [0.2, 0.5, 0.8, 1.0])
+    a = certify_thresholds(scores, failure, thr, alpha=0.2, delta=0.05, min_accept=5)
+    b = make_deff_certifier(1.0)(scores, failure, thr, alpha=0.2, delta=0.05, min_accept=5)
+    assert a.threshold == b.threshold and np.isclose(a.upper_risk_bound, b.upper_risk_bound)
+    c = make_deff_certifier(2.0)(scores, failure, thr, alpha=0.2, delta=0.05, min_accept=5)
+    assert c.upper_risk_bound >= b.upper_risk_bound
+
+
+def test_logo_records_unevaluable_generators():
+    rng = np.random.default_rng(5)
+    splits = ["assurance_train", "risk_cal", "gate_cal", "test"]
+    e = {s: {g: rng.normal(size=(60, 6)) for g in "ab"} for s in splits}
+    e["risk_cal"]["b"] = np.empty((0, 6))
+    y = {s: {g: e[s][g][:, 0] > 0 for g in "ab"} for s in splits}
+    res = leave_one_generator_out(evidence=e, actionable=y, alpha=0.3, delta=0.1, seed=1, min_accept=2)
+    status = {r.held_out_generator: r.status for r in res}
+    assert status["b"].startswith("skipped") and len(res) == 2

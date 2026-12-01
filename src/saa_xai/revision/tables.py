@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import math
+import re
 from pathlib import Path
 from typing import Sequence
 
@@ -24,8 +25,27 @@ def integer(v) -> str:
     return f"{int(round(float(v))):,}".replace(",", "{,}")
 
 
+COLSEP = r"@{\hspace{3pt}}"
+
+
+def normalize_colspec(colspec: str) -> str:
+    """Compact, layout-safe column specification.
+
+    * letter-only specs (``lrrr``) get 3 pt inter-column space and no outer padding, so that the
+      single-column tables fit ``\\columnwidth`` in ``\\scriptsize``;
+    * every ``p{..}`` column is ragged-right (``>{\\raggedright\\arraybackslash}``) to avoid
+      underfull boxes from justified narrow cells.
+    """
+    spec = colspec
+    if re.fullmatch(r"[lrc]+", spec):
+        spec = "@{}" + COLSEP.join(spec) + "@{}"
+    spec = re.sub(r"(?<!arraybackslash\})(?<![A-Za-z])p\{", lambda m: r">{\raggedright\arraybackslash}p{", spec)
+    return spec
+
+
 def write_tabular(path: Path, colspec: str, header: Sequence[str], rows: Sequence[Sequence[str]], *,
                   midrules_after: Sequence[int] = (), notes: str | None = None) -> Path:
+    colspec = normalize_colspec(colspec)
     lines = [f"\\begin{{tabular}}{{{colspec}}}", "\\toprule", " & ".join(header) + r" \\", "\\midrule"]
     for i, row in enumerate(rows):
         lines.append(" & ".join(str(c) for c in row) + r" \\")

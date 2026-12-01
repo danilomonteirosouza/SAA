@@ -135,7 +135,7 @@ def gatecal_scaling(ctx: Ctx, scaling_root: Path) -> bool:
             continue
         p, lo, hi = cluster_bootstrap_macro(g, "coverage", B=ctx.bootstrap, seed=ctx.seed)
         rows.append({"method": method, "gate_cal_cap": int(cap), "alpha": a, "coverage": p, "ci_low": lo, "ci_high": hi, "narr": macro_value(g, "narr"),
-                     "certified_fraction": float((g.coverage > 0).mean()), "mean_gate_cal_n": g.gate_cal_n.mean()})
+                     "certified_fraction": float(g.threshold.notna().mean()), "test_release_fraction": float((g.coverage > 0).mean()), "mean_gate_cal_n": g.gate_cal_n.mean()})
     t = pd.DataFrame(rows)
     t.to_csv(ctx.csv("gatecal_scaling_summary.csv"), index=False)
     def v(method, cap, a, col="coverage"):
@@ -147,7 +147,9 @@ def gatecal_scaling(ctx: Ctx, scaling_root: Path) -> bool:
     keys.add("ResCovReachGcFourFiftyAlphaFive", v(REACH, 450, 0.05), "pct3")
     keys.add("ResCovReachGcFourFiftyAlphaFifteen", v(REACH, 450, 0.15), "pct3")
     keys.add("ResNarrSaaGcFourFiftyAlphaFive", v("SAA", 450, 0.05, "narr"), "pct3")
-    keys.add("ResGcScalingCertFractionAlphaFive", v("SAA", 450, 0.05, "certified_fraction"), "pct3")
+    keys.add("ResGcScalingCertFractionAlphaFive", v("SAA", 450, 0.05, "certified_fraction"), "pct3", note="families with a threshold certified (selected) on gate-cal, n=450")
+    keys.add("ResGcScalingTestReleaseFractionAlphaFive", v("SAA", 450, 0.05, "test_release_fraction"), "pct3", note="families releasing at least one test candidate, n=450")
+    keys.add("ResGcScalingCertFractionAlphaFifteen", v("SAA", 450, 0.15, "certified_fraction"), "pct3")
     ctx.save_keys(keys)
     body = []
     for a in ALPHAS:

@@ -32,7 +32,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from saa_xai.revision.keys import collect_keys, write_values_tex  # noqa: E402
+from saa_xai.revision.keys import check_formatted, collect_keys, write_values_tex  # noqa: E402
 
 
 def contract_keys(path: Path) -> list[str]:
@@ -46,6 +46,9 @@ def build(analysis_dirs: list[Path], target: Path, *, contract: Path | None = No
     if "overleaf" in str(target).lower() and not allow_overleaf:
         raise SystemExit(f"Refusing to write into an Overleaf tree without --allow-overleaf: {target}")
     keys = collect_keys([Path(d) / "keys" for d in analysis_dirs])
+    bad = check_formatted(keys)
+    if bad:
+        raise SystemExit("Values violate the contract formats: " + "; ".join(bad[:20]))
     gen = target / "generated"
     (gen / "tables").mkdir(parents=True, exist_ok=True)
     (target / "figures").mkdir(parents=True, exist_ok=True)

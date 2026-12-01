@@ -45,11 +45,16 @@ def design(ctx: Ctx) -> None:
     wil.to_csv(ctx.csv("design_wilcoxon.csv"), index=False)
     pmin = float(wil.p_one_sided_ge.min())
     keys.add("ResMinPWilcoxon", pmin, "pval")
-    holm = pd.DataFrame({"family_size": np.arange(1, 121)})
+    # The original family size is counted from the run's statistical_tests.csv (the same count
+    # as ResHolmFamilySize), so both keys stay consistent with the executed protocol.
+    st = ctx.run.read("statistical_tests.csv")
+    family = int((st.analysis_role == "secondary").sum()) if not st.empty and "analysis_role" in st else 0
+    holm = pd.DataFrame({"family_size": np.arange(1, max(family, 1) + 1)})
     holm["min_holm_p"] = np.minimum(1.0, holm.family_size * pmin)
     holm.to_csv(ctx.csv("design_holm.csv"), index=False)
-    keys.add("ResMinHolmOriginal", float(holm.loc[holm.family_size == 120, "min_holm_p"].iloc[0]), "pval")
-    keys.add("ResMaxTestsHolmSignif", int(holm.loc[holm.min_holm_p <= 0.05, "family_size"].max()), "int")
+    keys.add("ResMinHolmOriginal", float(min(1.0, family * pmin)) if family else float("nan"), "pval",
+             note=f"min(1, m * 2^-6) with m = {family} secondary tests counted in statistical_tests.csv")
+    keys.add("ResMaxTestsHolmSignif", int(math.floor(0.05 / pmin + 1e-12)), "int", note="largest m with m * p_min <= 0.05")
     zf = []
     for delta in (0.05, 0.10):
         for a in ALPHAS:
@@ -179,10 +184,12 @@ def overlap(ctx: Ctx) -> None:
     keys.add("ResAucSaaTestPrimary", pa.get("SAA", np.nan), "dec4")
     for short in ("IR", "IF", "CA", "CC", "PL", "NE"):
         keys.add(f"ResAucSignal{short.capitalize()}", pa.get(short, np.nan), "dec4")
-    # Joint ablations: use the run's ablation table when present, else offline refits.
+    # All evidence ablations (leave-one-out, pairs, triples, single signals) refitted offline so
+    # that ROC-AUC, AURC and coverage come from one consistent computation; the pipeline's own
+    # ablation_results.csv (abl) is used as a cross-check of the offline coverage.
+    from ..pipeline import _ablation_variants
     abl = ctx.run.read("ablation_results.csv")
-    variants = {"SAA_full": EVIDENCE, "only_CC_PL_NE": ["causal_consistency", "plausibility", "nominal_effectiveness"],
-                "only_IF_CA_IR": ["individual_feasibility", "cost_affordability", "implementation_robustness"]}
+    variants = {name: [EVIDENCE[i] for i in idx] for name, idx in _ablation_variants()}
     results, aucs = [], []
     cand = sc
     for name, feats in variants.items():
@@ -195,37 +202,60 @@ def overlap(ctx: Ctx) -> None:
     joint.to_csv(ctx.csv("overlap_joint_ablation.csv"), index=False)
     auc_df = pd.concat(aucs, ignore_index=True)
     auc_df.to_csv(ctx.csv("overlap_joint_ablation_auc.csv"), index=False)
+    if not abl.empty:
+        chk = abl.rename(columns={"ablation": "variant"})[["dataset", "model", "seed", "alpha", "generator", "variant", "coverage"]].merge(
+            joint[["dataset", "model", "seed", "alpha", "generator", "variant", "coverage"]], on=["dataset", "model", "seed", "alpha", "generator", "variant"], suffixes=("_pipeline", "_offline"))
+        diff = (chk.coverage_pipeline - chk.coverage_offline).abs()
+        pd.DataFrame([{"families_compared": len(chk), "variants_compared": chk.variant.nunique(), "max_abs_coverage_diff": float(diff.max()) if len(diff) else np.nan}]).to_csv(
+            ctx.csv("overlap_ablation_crosscheck.csv"), index=False)
+        keys.add("ResAblOfflineMaxCovDiff", float(diff.max()) if len(diff) else float("nan"), "dec4", note="pipeline ablation_results vs offline refit")
     jp = joint[joint.dataset.isin(PRIMARY)]
     def jv(variant, col, a=None):
         sub = jp[jp.variant == variant]
-        if a is not None:
-            sub = sub[np.isclose(sub.alpha, a)]
-        else:
-            sub = sub[np.isclose(sub.alpha, 0.05)]
+        sub = sub[np.isclose(sub.alpha, 0.05 if a is None else a)]
         return macro_value(sub, col)
+    def av(variant):
+        return float(auc_df[(auc_df.variant == variant) & auc_df.dataset.isin(PRIMARY)].auc.mean())
     for variant, short in (("only_CC_PL_NE", "OnlyCcPlNe"), ("only_IF_CA_IR", "OnlyIfCaIr")):
-        keys.add(f"ResAuc{short}", float(auc_df[(auc_df.variant == variant) & auc_df.dataset.isin(PRIMARY)].auc.mean()), "dec4")
+        keys.add(f"ResAuc{short}", av(variant), "dec4")
         keys.add(f"ResAurc{short}", jv(variant, "aurc"), "dec4")
         keys.add(f"ResCov{short}AlphaFifteen", jv(variant, "coverage", 0.15), "pct3")
     keys.add("ResAurcRule", jv("rule_if_ca_ir", "aurc"), "dec4")
     keys.add("ResCovRuleAlphaFifteen", jv("rule_if_ca_ir", "coverage", 0.15), "pct3")
+    keys.add("ResAurcAblFull", jv("SAA_full", "aurc"), "dec4")
+    keys.add("ResAucAblFull", av("SAA_full"), "dec4")
+    for sig, short in SIGNAL_SHORT.items():
+        tag = short.capitalize()
+        keys.add(f"ResAurcAblNo{tag}", jv(f"no_{sig}", "aurc"), "dec4")
+        keys.add(f"ResAucAblNo{tag}", av(f"no_{sig}"), "dec4")
+        keys.add(f"ResAurcOnly{tag}", jv(f"only_{sig}", "aurc"), "dec4")
+        keys.add(f"ResAucOnly{tag}", av(f"only_{sig}"), "dec4")
+        keys.add(f"ResCovOnly{tag}AlphaFifteen", jv(f"only_{sig}", "coverage", 0.15), "pct3")
+    for variant, tag in (("no_IF_CA", "IfCa"), ("no_IF_IR", "IfIr"), ("no_CA_IR", "CaIr")):
+        keys.add(f"ResAurcAblNo{tag}", jv(variant, "aurc"), "dec4")
+        keys.add(f"ResAucAblNo{tag}", av(variant), "dec4")
+        keys.add(f"ResCovAblNo{tag}AlphaFifteen", jv(variant, "coverage", 0.15), "pct3")
+        keys.add(f"ResCovAblNo{tag}AlphaFive", jv(variant, "coverage", 0.05), "pct3")
+    labels_v = [("SAA_full", "All six signals")]
+    labels_v += [(f"no_{sig}", f"w/o {SIGNAL_SHORT[sig]}") for sig in EVIDENCE]
+    labels_v += [("no_IF_CA", "w/o IF, CA"), ("no_IF_IR", "w/o IF, IR"), ("no_CA_IR", "w/o CA, IR"),
+                 ("only_CC_PL_NE", "w/o IF, CA, IR (CC, PL, NE)"), ("only_IF_CA_IR", "IF, CA, IR only")]
+    labels_v += [(f"only_{sig}", f"{SIGNAL_SHORT[sig]} only") for sig in EVIDENCE]
+    labels_v += [("rule_if_ca_ir", r"Rule IF$\wedge$CA$\wedge$IR")]
+    abl_body = []
+    for v, label in labels_v:
+        auc_v = av(v) if v in set(auc_df.variant) else float(pa.get("rule", np.nan))
+        abl_body.append([label, dec(auc_v), dec(jv(v, "aurc")), pct(jv(v, "coverage", 0.05)), pct(jv(v, "coverage", 0.15))])
     ctx.save_keys(keys)
     body = []
-    for scope in ("Primary", "Proxy"):
-        for q in ("IF==1 iff legal", "CA>=exp(-1) iff within budget", "rule accuracy", "rule sensitivity", "rule specificity"):
-            pass
     labels = [("IF $=1$ $\\Leftrightarrow$ $L(r)$ (\\%)", "IF==1 iff legal", pct), ("CA $\\ge e^{-1}$ $\\Leftrightarrow$ $B(r)$ (\\%)", "CA>=exp(-1) iff within budget", pct),
               ("corr(IR, $\\hat s_{128}$)", "corr(IR, s_hat)", dec), ("Rule accuracy (\\%)", "rule accuracy", pct), ("Rule sensitivity (\\%)", "rule sensitivity", pct),
               ("Rule specificity (\\%)", "rule specificity", pct), ("Actionable rate (\\%)", "actionable rate", pct)]
     for label, q, f in labels:
         body.append([label, f(get("Primary", q)), f(get("Proxy", q))])
     write_tabular(ctx.table("rev_overlap.tex"), "lrr", ["Quantity", "Known-SCM", "Proxy"], body, notes="all candidates of all roles; rule = IF=1 and CA>=exp(-1) and IR>=0.80")
-    body = []
-    abl_map = {"SAA_full": "All six signals", "only_CC_PL_NE": "CC, PL, NE only", "only_IF_CA_IR": "IF, CA, IR only", "rule_if_ca_ir": "Rule IF$\\wedge$CA$\\wedge$IR"}
-    for v, label in abl_map.items():
-        auc_v = float(auc_df[(auc_df.variant == v) & auc_df.dataset.isin(PRIMARY)].auc.mean()) if v in set(auc_df.variant) else float(pa.get("rule", np.nan))
-        body.append([label, dec(auc_v), dec(jv(v, "aurc")), pct(jv(v, "coverage", 0.05)), pct(jv(v, "coverage", 0.15))])
-    write_tabular(ctx.table("rev_joint_ablation.tex"), "lrrrr", ["Evidence set", "ROC-AUC", "AURC", r"Cov.\ $.05$", r"Cov.\ $.15$"], body,
+    write_tabular(ctx.table("rev_joint_ablation.tex"), r"@{}l@{\hspace{4pt}}rrrr@{}", ["Evidence set", "ROC-AUC", "AURC", r"Cov.\ $.05$", r"Cov.\ $.15$"], abl_body,
+                  midrules_after=[0, 6, 9, 11, 17],
                   notes="known-SCM macro; refitted complete pipelines (risk model, Platt, thresholds, gate-cal certificate)")
 
 
@@ -576,3 +606,155 @@ def stage_decomposition(ctx: Ctx) -> None:
     body = [[lab, dec(v(k, 0.05, "aurc")), pct(v(k, 0.05, "coverage")), pct(v(k, 0.15, "coverage")), pct(v(k, 0.05, "violation")), pct(v(k, 0.15, "violation"))] for k, lab in labels.items()]
     write_tabular(ctx.table("rev_stage_decomposition.tex"), "lrrrrr", ["Stage", "AURC", r"Cov.\ $.05$", r"Cov.\ $.15$", r"Viol.\ $.05$", r"Viol.\ $.15$"], body,
                   notes="known-SCM macro (%); Viol. = % of families with release whose test NARR exceeds alpha")
+
+
+# ------------------------------------------------------------------ D2 threshold-family size
+POINT_NAMES = {2: "Two", 5: "Five", 10: "Ten", 31: "ThirtyOne"}
+
+
+def family_size_sensitivity(ctx: Ctx, points_grid=(2, 5, 10, 31)) -> None:
+    """Recertify the SAA scores with m = points + 1 thresholds (after de-duplication) (R3 minor 2)."""
+    keys = ctx.keys("D2_family_size")
+    sc = ctx.scores()
+    rows = []
+    for pts in points_grid:
+        res = evaluate_certification(sc, "saa", alphas=(0.05, 0.15), min_accept=ctx.min_gate_accept, delta=ctx.delta, points=int(pts))
+        res["points"] = int(pts)
+        rows.append(res)
+    fs = pd.concat(rows, ignore_index=True)
+    fs["scope"] = fs.dataset.map(scope_of)
+    fs.to_csv(ctx.csv("sensitivity_family_size.csv"), index=False)
+
+    def v(pts, a, col, scope="Primary"):
+        return macro_value(fs[(fs.points == pts) & np.isclose(fs.alpha, a) & (fs.scope == scope)], col)
+
+    for pts in points_grid:
+        name = POINT_NAMES.get(int(pts))
+        if name is None:
+            continue
+        keys.add(f"ResMeanFamilySizePoints{name}", float(fs[(fs.points == pts) & (fs.scope == "Primary")].family_size.mean()), "num1")
+        if pts == 5:
+            continue  # base case = main results
+        keys.add(f"ResCovSaaPoints{name}AlphaFive", v(pts, 0.05, "coverage"), "pct3")
+        keys.add(f"ResCovSaaPoints{name}AlphaFifteen", v(pts, 0.15, "coverage"), "pct3")
+        keys.add(f"ResNarrSaaPoints{name}AlphaFifteen", v(pts, 0.15, "narr"), "pct3")
+        keys.add(f"ResCovSaaProxyPoints{name}AlphaFifteen", v(pts, 0.15, "coverage", "Proxy"), "pct3")
+    ctx.save_keys(keys)
+    body = []
+    for pts in points_grid:
+        mm = fs[(fs.points == pts) & (fs.scope == "Primary")].family_size.mean()
+        body.append([f"{pts}" + (" (base)" if pts == 5 else ""), f"{mm:.1f}", pct(v(pts, 0.05, "coverage")), pct(v(pts, 0.15, "coverage")),
+                     pct(v(pts, 0.15, "narr")), pct(v(pts, 0.15, "coverage", "Proxy"))])
+    write_tabular(ctx.table("rev_sens_family_size.tex"), "@{}lrrrrr@{}",
+                  ["Quantiles", r"Mean $m$", r"Cov.\ $.05$", r"Cov.\ $.15$", r"NARR $.15$", r"Proxy $.15$"], body,
+                  notes="SAA scores recertified with `points` risk-cal quantiles + release-all (m <= points+1 after de-duplication); macro %, known-SCM unless stated")
+
+
+# ------------------------------------------------------------------ D5 dependence-aware certificate
+DEFF_NAMES = {1.1: "OneTenth", 1.25: "OneQuarter", 1.5: "OneHalf", 2.0: "Two"}
+
+
+def make_deff_certifier(deff: float):
+    """Clopper--Pearson with effective sample size n/DEFF and failures k/DEFF (continuous Beta quantile)."""
+    from scipy.stats import beta as _beta
+
+    def certifier(scores, failure, thresholds, *, alpha, delta, min_accept):
+        thresholds = np.unique(np.asarray(thresholds, float))
+        per = delta / thresholds.size
+        rows = []
+        for t in thresholds:
+            rel = scores <= t
+            n = int(rel.sum()); k = int(failure[rel].sum()) if n else 0
+            if n:
+                ne, ke = n / deff, k / deff
+                upper = 1.0 if ke >= ne else float(_beta.ppf(1 - per, ke + 1, ne - ke))
+            else:
+                upper = 1.0
+            rows.append(ThresholdCertificate(float(t), n, int(scores.size), k, k / n if n else float("nan"), upper,
+                                             n / scores.size if scores.size else 0.0, n >= min_accept and upper <= alpha))
+        feasible = [r for r in rows if r.certified]
+        if not feasible:
+            return GateCertificate(alpha, delta, None, 0.0, 1.0, 0, int(scores.size), tuple(rows))
+        best = max(feasible, key=lambda r: (r.coverage, r.threshold))
+        return GateCertificate(alpha, delta, best.threshold, best.coverage, best.upper_risk_bound, best.accepted, int(scores.size), tuple(rows))
+    return certifier
+
+
+def _pair_corr(frame: pd.DataFrame, keys_cols: list[str], pair_col: str, value: str) -> float:
+    piv = frame.pivot_table(index=keys_cols, columns=pair_col, values=value, aggfunc="first")
+    cors = []
+    cols = list(piv.columns)
+    for i in range(len(cols)):
+        for j in range(i + 1, len(cols)):
+            sub = piv[[cols[i], cols[j]]].dropna()
+            if len(sub) > 10 and sub[cols[i]].std() > 0 and sub[cols[j]].std() > 0:
+                cors.append(float(np.corrcoef(sub[cols[i]], sub[cols[j]])[0, 1]))
+    return float(np.mean(cors)) if cors else float("nan")
+
+
+def dependence(ctx: Ctx) -> None:
+    """R1.4: design-effect recertification and the dependence induced by shared data / RNG streams."""
+    keys = ctx.keys("D5_dependence")
+    sc = ctx.scores()
+    rows = []
+    for deff in (1.0, 1.1, 1.25, 1.5, 2.0):
+        cert = None if deff == 1.0 else make_deff_certifier(deff)
+        res = evaluate_certification(sc, "saa", alphas=(0.05, 0.15), min_accept=ctx.min_gate_accept, delta=ctx.delta,
+                                     points=ctx.threshold_points, certifier=cert)
+        res["deff"] = deff
+        rows.append(res)
+    dd = pd.concat(rows, ignore_index=True)
+    dd["scope"] = dd.dataset.map(scope_of)
+    dd.to_csv(ctx.csv("dependence_deff.csv"), index=False)
+
+    def cv(deff, a, scope="Primary"):
+        return macro_value(dd[np.isclose(dd.deff, deff) & np.isclose(dd.alpha, a) & (dd.scope == scope)], "coverage")
+
+    for deff, name in DEFF_NAMES.items():
+        keys.add(f"ResDeffCovAlphaFifteen{name}", cv(deff, 0.15), "pct3")
+    keys.add("ResDeffCovAlphaFiveTwo", cv(2.0, 0.05), "pct3")
+    # Shared-stream structure: the same (seed, role, generator, instance index) RNG stream drives
+    # generation, oracle and evidence for every predictor and every domain of that seed.
+    work = sc[sc.scope == "Primary"].copy()
+    work["fail"] = (~work.actionable.to_numpy(bool)).astype(float)
+    # Residuals within each family (dataset x predictor x seed x role x generator): the raw
+    # correlation is dominated by the shared generator identity (failure rates differ by
+    # generator), so dependence is measured on family-centred outcomes.
+    fam_cols = ["dataset", "model", "seed", "split", "generator"]
+    work["fail"] = work["fail"] - work.groupby(fam_cols)["fail"].transform("mean")
+    work["success_probability"] = work["success_probability"] - work.groupby(fam_cols)["success_probability"].transform("mean")
+    same_inst = ["dataset", "seed", "split", "generator", "instance_id"]
+    same_stream = ["model", "seed", "split", "generator", "instance_id"]
+    cross_pred_f = _pair_corr(work, same_inst, "model", "fail")
+    cross_pred_s = _pair_corr(work, same_inst, "model", "success_probability")
+    cross_dom_f = _pair_corr(work, same_stream, "dataset", "fail")
+    cross_dom_s = _pair_corr(work, same_stream, "dataset", "success_probability")
+    rng = np.random.default_rng(ctx.seed)
+    shuffled = work.copy()
+    shuffled["instance_id"] = shuffled.groupby(["dataset", "model", "seed", "split", "generator"]).instance_id.transform(
+        lambda x: rng.permutation(x.to_numpy()))
+    cross_dom_ref = _pair_corr(shuffled, same_stream, "dataset", "fail")
+    gc = work[work.split == "gate_cal"]
+    grp = gc.groupby(["dataset", "model", "seed", "generator"]).ngroup().to_numpy()
+    f = (~gc.actionable.to_numpy(bool)).astype(float); sizes = np.bincount(grp); sums = np.bincount(grp, weights=f); means = sums / sizes; grand = f.mean()
+    k0 = (sizes.sum() - (sizes ** 2).sum() / sizes.sum()) / (sizes.size - 1)
+    msb = np.sum(sizes * (means - grand) ** 2) / (sizes.size - 1)
+    msw = np.sum((f - means[grp]) ** 2) / (sizes.sum() - sizes.size)
+    icc_family = (msb - msw) / (msb + (k0 - 1) * msw)
+    keys.add("ResFailCorrCrossPredictor", cross_pred_f, "dec4", note="family-centred; same domain/seed/role/generator/instance, different predictors (shared data and RNG stream)")
+    keys.add("ResSuccessCorrCrossPredictor", cross_pred_s, "dec4")
+    keys.add("ResFailCorrCrossDomainStream", cross_dom_f, "dec4", note="family-centred; same seed/role/generator/instance index and predictor, different SCM domains (shared RNG stream only)")
+    keys.add("ResSuccessCorrCrossDomainStream", cross_dom_s, "dec4")
+    keys.add("ResFailCorrCrossDomainShuffled", cross_dom_ref, "dec4", note="reference: instance indices permuted within family")
+    keys.add("ResFailIccFamily", icc_family, "dec4", note="between-family heterogeneity of gate-cal failure; families are certified separately")
+    ctx.save_keys(keys)
+    pd.DataFrame([{"cross_predictor_fail": cross_pred_f, "cross_predictor_success": cross_pred_s, "cross_domain_stream_fail": cross_dom_f,
+                   "cross_domain_stream_success": cross_dom_s, "cross_domain_shuffled_fail": cross_dom_ref, "icc_family": icc_family}]).to_csv(
+        ctx.csv("dependence_structure.csv"), index=False)
+    body = [[f"DEFF {d:g}", pct(cv(d, 0.05)), pct(cv(d, 0.15)), pct(cv(d, 0.15, "Proxy"))] for d in (1.0, 1.1, 1.25, 1.5, 2.0)]
+    body += [["Resid.\\ corr.\\ failure, other predictor", dec(cross_pred_f), "", ""],
+             ["Resid.\\ corr.\\ failure, other domain, same stream", dec(cross_dom_f), "", ""],
+             ["Same, indices permuted (reference)", dec(cross_dom_ref), "", ""],
+             ["ICC of failure between families", dec(icc_family), "", ""]]
+    write_tabular(ctx.table("rev_dependence.tex"), "@{}lrrr@{}", ["DEFF / diagnostic", r"Cov.\ $.05$", r"Cov.\ $.15$", r"Proxy $.15$"], body,
+                  midrules_after=[4], notes="SAA recertified with Clopper-Pearson on n/DEFF and k/DEFF (macro %); correlations over known-SCM candidates of all roles")

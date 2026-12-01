@@ -66,7 +66,9 @@ def collect_keys(directories) -> pd.DataFrame:
     for d in directories:
         d = Path(d)
         if d.is_dir():
-            frames += [pd.read_csv(p, keep_default_na=False) for p in sorted(d.glob("*.csv"))]
+            # Read every column as text: the formatted value must reach values.tex verbatim
+            # (a numeric parse would turn "6" into 6.0 or "80.000" into 80.0).
+            frames += [pd.read_csv(p, dtype=str, keep_default_na=False) for p in sorted(d.glob("*.csv"))]
     if not frames:
         return pd.DataFrame(columns=["key", "value", "format", "formatted", "analysis", "source", "note"])
     frame = pd.concat(frames, ignore_index=True)
@@ -75,6 +77,24 @@ def collect_keys(directories) -> pd.DataFrame:
         # Later analyses must not silently override earlier ones.
         raise RuntimeError(f"Duplicated paper keys: {sorted(set(dup['key']))}")
     return frame
+
+
+FORMAT_PATTERNS = {
+    "pct3": r"-?\d+\.\d{3}", "dec4": r"-?\d+\.\d{4}", "pval": r"\d\.\d{4}",
+    "int": r"-?\d{1,3}(\{,\}\d{3})*", "ratio1": r"-?\d+\.\d", "num1": r"-?\d+\.\d", "num2": r"-?\d+\.\d{2}",
+}
+
+
+def check_formatted(frame: pd.DataFrame) -> list[str]:
+    """Return keys whose formatted text violates the declared contract format (n/a allowed)."""
+    bad = []
+    for row in frame.itertuples(index=False):
+        fmt = str(row.format); text = str(row.formatted)
+        if fmt == "text" or text == "n/a":
+            continue
+        if not re.fullmatch(FORMAT_PATTERNS[fmt], text):
+            bad.append(f"{row.key}={text!r} ({fmt})")
+    return bad
 
 
 def latex_escape_text(text: str) -> str:

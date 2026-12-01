@@ -112,7 +112,7 @@ def main_results(ctx: Ctx) -> None:
             r = summary[(summary.scope == scope) & (summary.method == method)]
             if len(r):
                 r = r.iloc[0]
-                body.append([method_label(method) + " (weighted)", "--", pct(r["coverage_weighted_0.05"]), pct(r["coverage_weighted_0.15"]), "--", pct(r["narr_weighted_0.15"])])
+                body.append([method_label(method) + ", wtd.", "--", pct(r["coverage_weighted_0.05"]), pct(r["coverage_weighted_0.15"]), "--", pct(r["narr_weighted_0.15"])])
         write_tabular(ctx.table(fname), "lrrrrr", ["Method", "AURC", r"Cov.\ $.05$", r"Cov.\ $.15$", r"Useful $.15$", r"NARR $.15$"], body,
                       midrules_after=[len(body) - 3], notes=f"{scope}: macro over domains (%), last two rows candidate-weighted (pooled)")
     ctx.save_keys(keys)
@@ -203,7 +203,7 @@ def statistics_keys(ctx: Ctx) -> None:
         body.append([label, "orig.", integer(o.n_blocks), integer(o.n_nonzero), f"{int(o.wins)}/{int(o.losses)}/{int(o.ties)}", dec(o.mean_delta), dec(o.p_value), dec(o.p_value_holm, 3)])
         if p is not None:
             body.append(["", "post hoc", "", "", "", "", "", dec(p.p_value_holm, 3)])
-    write_tabular(ctx.table("rev_stats.tex"), "p{2.2cm}lrrrrrr", ["Contrast", "Family", "Pairs", r"$n_{\neq0}$", "W/L/T", "Impr.", "$p$", r"$p_{\mathrm{Holm}}$"], body,
+    write_tabular(ctx.table("rev_stats.tex"), "@{}p{2.1cm}" + r"@{\hspace{3pt}}" + r"@{\hspace{3pt}}".join("lrrrrrr") + "@{}", ["Contrast", "Family", "Pairs", r"$n_{\neq0}$", "W/L/T", "Impr.", "$p$", r"$p_{\mathrm{Holm}}$"], body,
                   notes=f"orig. = v0.3.4 family (m={int((st.analysis_role == 'secondary').sum())}); post hoc = reduced family declared after review (m={int(fam.get('posthoc_reduced_vs_primary', 0))})")
     ph.to_csv(ctx.csv("statistical_tests_posthoc_used.csv"), index=False)
 
@@ -286,6 +286,11 @@ def logo(ctx: Ctx) -> None:
     if cg.empty:
         return
     cg = cg.assign(scope=cg.dataset.map(scope_of))
+    # v0.4.0 records held-out generators that could not be evaluated (empty split) instead of
+    # dropping them silently; they are counted and excluded from the macro averages.
+    status = cg["status"].fillna("ok").astype(str) if "status" in cg else pd.Series("ok", index=cg.index)
+    keys.add("ResLogoSkippedFamilies", int((status != "ok").sum()), "int", note="held-out families not evaluable (empty source/target split), all alphas")
+    cg = cg[status == "ok"]
     mode = sorted(set(cg.get("transfer_mode", pd.Series(["?"])).astype(str)))
     base = run.baseline
     rows = []
@@ -604,3 +609,63 @@ def matched_coverage(ctx: Ctx) -> None:
         fig.tight_layout()
         save_figure(fig, ctx.figure(fname))
         plt.close(fig)
+
+
+# ------------------------------------------------------------------ D3 heterogeneity of AURC / NARR
+def heterogeneity_aurc(ctx: Ctx) -> None:
+    """R1.10: AURC, NARR and coverage by generator and by predictor (cluster-bootstrap CIs), and the
+    paired AURC improvement (ReachML - SAA) per generator/predictor to see what drives the effect."""
+    base = ctx.run.baseline
+    keys = ctx.keys("D3_heterogeneity_aurc")
+    methods = [m for m in ("SAA", REACH, f"sup__{REACH}") if m in set(base.method)]
+    aurc = _aurc_rows(base[base.method.isin(methods)])
+    b15 = _alpha(base[base.method.isin(methods)], 0.15)
+    unit = ["dataset", "model", "seed", "generator"]
+    paired = aurc.pivot_table(index=unit, columns="method", values="aurc").reset_index()
+    if REACH in paired and "SAA" in paired:
+        paired["improvement"] = paired[REACH] - paired["SAA"]
+    else:
+        paired["improvement"] = np.nan
+    rows = []
+    for dim in ("generator", "model"):
+        for scope in ("Primary", "Proxy"):
+            for level in sorted(base[dim].unique()):
+                rec = {"dimension": dim, "level": level, "scope": scope}
+                for m in methods:
+                    sa = aurc[(aurc.method == m) & (aurc[dim] == level) & (aurc.dataset.map(scope_of) == scope)]
+                    sn = b15[(b15.method == m) & (b15[dim] == level) & (b15.dataset.map(scope_of) == scope)]
+                    for metric, frame in (("aurc", sa), ("narr", sn), ("coverage", sn)):
+                        p, lo, hi = cluster_bootstrap_macro(frame, metric, B=ctx.bootstrap, seed=ctx.seed)
+                        rec[f"{m}_{metric}"] = p; rec[f"{m}_{metric}_lo"] = lo; rec[f"{m}_{metric}_hi"] = hi
+                pi = paired[(paired[dim] == level) & (paired.dataset.map(scope_of) == scope)]
+                p, lo, hi = cluster_bootstrap_macro(pi, "improvement", B=ctx.bootstrap, seed=ctx.seed)
+                rec.update({"aurc_improvement": p, "aurc_improvement_lo": lo, "aurc_improvement_hi": hi})
+                rows.append(rec)
+    het = pd.DataFrame(rows)
+    het.to_csv(ctx.csv("heterogeneity_aurc_narr.csv"), index=False)
+    prim = het[het.scope == "Primary"]
+    for dim, tag in (("generator", "Generator"), ("model", "Model")):
+        sub = prim[prim.dimension == dim].dropna(subset=["aurc_improvement"])
+        if sub.empty:
+            continue
+        lo_row = sub.loc[sub.aurc_improvement.idxmin()]; hi_row = sub.loc[sub.aurc_improvement.idxmax()]
+        keys.add(f"ResAurcImprovementMin{tag}", lo_row.aurc_improvement, "dec4")
+        keys.add(f"ResAurcImprovementMax{tag}", hi_row.aurc_improvement, "dec4")
+        name = (lambda x: GENERATOR_LABEL.get(x, x)) if dim == "generator" else (lambda x: x.replace("_", " "))
+        keys.add(f"ResAurcImprovementMin{tag}Name", name(lo_row.level), "text")
+        keys.add(f"ResAurcImprovementMax{tag}Name", name(hi_row.level), "text")
+        keys.add(f"ResAurcImprovementPositive{tag}s", int((sub.aurc_improvement_lo > 0).sum()), "int", note="levels whose 95% CI of ReachML-SAA AURC excludes 0 (favours SAA)")
+        keys.add(f"ResAurcImprovementLevels{tag}s", int(len(sub)), "int")
+    ctx.save_keys(keys)
+    body = []
+    for dim in ("generator", "model"):
+        sub = prim[prim.dimension == dim]
+        for _, r in sub.iterrows():
+            label = GENERATOR_LABEL.get(r["level"], r["level"]) if dim == "generator" else str(r["level"]).replace("_", " ")
+            body.append([label, dec(r.get("SAA_aurc", float("nan"))), dec(r.get(f"{REACH}_aurc", float("nan"))),
+                         f"{dec(r['aurc_improvement'])} [{dec(r['aurc_improvement_lo'])}, {dec(r['aurc_improvement_hi'])}]",
+                         pct(r.get("SAA_narr", float("nan"))), pct(r.get(f"{REACH}_narr", float("nan")))])
+    write_tabular(ctx.table("rev_heterogeneity_aurc.tex"), "@{}lrrrrr@{}",
+                  ["Generator / predictor", "AURC SAA", "AURC ReachML", r"$\Delta$AURC [95\% CI]", r"NARR SAA $.15$", r"NARR ReachML $.15$"], body,
+                  midrules_after=[len(prim[prim.dimension == "generator"]) - 1],
+                  notes="known-SCM macro; Delta = ReachML - SAA (positive favours SAA); CIs resample seeds within domain")

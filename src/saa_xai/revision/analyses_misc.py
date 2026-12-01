@@ -126,7 +126,7 @@ def protocol_tables(ctx: Ctx, config_path: Path | None = None) -> None:
         for j, c in enumerate(ctxd.constraints):
             if c.mutable:
                 ratios.append(ctxd.execution_noise_scale * (c.upper - c.lower) / sd[j])
-    write_tabular(ctx.table("rev_scm_equations.tex"), "@{}p{2.2cm}p{10.2cm}p{4.9cm}@{}", ["Domain", "Structural equations (topological order)", "Label mechanism"], eq_rows,
+    write_tabular(ctx.table("rev_scm_equations.tex"), r"@{}p{2.0cm}@{\hspace{4pt}}p{10.0cm}@{\hspace{4pt}}p{5.3cm}@{}", ["Domain", "Structural equations (topological order)", "Label mechanism"], eq_rows,
                   notes="known SCMs; support [-4.5, 4.5] per feature; factual draws by rejection sampling inside the support; target y=1[score>=0] (domains.py)")
     write_tabular(ctx.table("rev_constraints.tex"), "@{}lllllllll@{}", ["Domain", "Feature", "Mutable", "Direction", "Step", "Cost $w_j$", "Bounds", "Budget $b$", "Noise $\\sigma_e$"], cons_rows,
                   notes="execution noise s.d. = sigma_e x (upper - lower)")
@@ -154,36 +154,43 @@ def protocol_tables(ctx: Ctx, config_path: Path | None = None) -> None:
            ["Candidate cap", f"first {exp.get('max_recourse_instances_per_split')} predicted-unfavourable instances per role (shuffled stratified split order); one candidate per instance and generator"],
            ["Seeds", "data: H(seed, domain, 'data'); split: H(seed, domain, 'split'); candidates/oracle/evidence: H(seed, role, generator, index, stage); H = SHA-256-derived 32-bit"],
            ["Data", f"{exp.get('samples_per_domain')} factual rows per SCM block; split 40/20/15/15/10\\%"]]
-    # Single column (\columnwidth ~ 8.9 cm, \scriptsize): 1.45 + 6.95 cm + 2 tabcolsep.
-    write_tabular(ctx.table("rev_hyperparameters.tex"), "@{}p{1.45cm}p{6.95cm}@{}", ["Component", "Setting (code and configs/full.yaml)"], hyp,
-                  notes="single-column table: fits \columnwidth in \scriptsize")
+    # Single column (\columnwidth = 241.8 pt in ieeeaccess): 1.4 + 6.9 cm + 4 pt = 239.3 pt.
+    write_tabular(ctx.table("rev_hyperparameters.tex"), r"@{}p{1.4cm}@{\hspace{4pt}}p{6.9cm}@{}", ["Component", "Setting (code and configs/full.yaml)"], hyp,
+                  notes=r"single-column table: fits \columnwidth in \scriptsize")
+    # Crosswalk (R1.13): every table/figure of the article and supplement -> generating code -> input.
     rows = [
-        ("rev\_main\_primary, rev\_main\_proxy, rev\_budget\_coverage", "analyses\_main.py: main\_results", "baseline\_results.csv, actionability\_labels.csv"),
-        ("rev\_stats", "inference.py; analyses\_main.py: statistics\_keys", "baseline\_results.csv, statistical\_tests*.csv"),
-        ("rev\_calibration, rev\_shift", "analyses\_main.py: calibration\_shift\_keys", "risk\_predictions.csv, candidate\_scores.csv, shift\_results.csv"),
-        ("rev\_matched, rev\_risk\_coverage\_primary/\_proxy", "analyses\_main.py: matched\_coverage", "candidate\_scores.csv (v0.3.4: risk\_coverage.csv)"),
-        ("rev\_ci, rev\_heterogeneity\_generator, rev\_distribution\_aurc", "analyses\_main.py: heterogeneity", "baseline\_results.csv"),
-        ("rev\_logo", "cross\_generator.py; analyses\_main.py: logo", "cross\_generator\_results.csv"),
-        ("rev\_runtime", "analyses\_main.py: runtime", "runtime\_metrics.csv"),
-        ("rev\_zero\_failure\_grid, rev\_generator\_feasibility", "analyses\_design.py: design", "actionability\_labels.csv"),
-        ("rev\_overlap, rev\_joint\_ablation", "analyses\_design.py: overlap", "actionability\_evidence.csv + labels"),
-        ("rev\_label\_stability", "analyses\_design.py: label\_stability", "labels + SAA scores"),
-        ("rev\_sens\_oracle, rev\_sens\_cert", "analyses\_design.py: sensitivity", "evidence + labels"),
-        ("rev\_iid", "analyses\_design.py: iid", "candidate\_recourses.csv, labels, scores"),
-        ("rev\_stage\_decomposition", "analyses\_design.py: stage\_decomposition", "evidence + labels + scores"),
-        ("rev\_supervised", "analyses\_v040.py: supervised", "baseline\_results.csv"),
-        ("rev\_reachml\_aggregation, rev\_reachml\_by\_nfeatures", "analyses\_v040.py: reachml\_aggregation", "reachml\_responsiveness.csv, candidate\_scores.csv"),
-        ("rev\_gatecal\_scaling (table, figure)", "analyses\_v040.py: gatecal\_scaling", "gatecal\_scaling\_results.csv"),
-        ("rev\_mc\_stability", "mc\_study.py; analyses\_v040.py: mc\_stability", "mc\_agreement.csv, mc\_certification.csv"),
-        ("rev\_worked\_example", "analyses\_misc.py: worked\_example", "evidence + labels"),
-        ("rev\_patch\_prepost", "analyses\_misc.py: patch\_prepost, patch\_branch\_check", "results/full vs results/full\_v040"),
-        ("rev\_scm\_equations, rev\_constraints, rev\_proxy\_protocol, rev\_hyperparameters, rev\_signal\_definitions, rev\_crosswalk",
-         "analyses\_misc.py: protocol\_tables", "domains.py, evidence.py, configs/full.yaml (code, no results)"),
-        ("generated/values.tex, tables, figures", "scripts/build\_paper\_artifacts.py", "analysis folder: keys/, tables/, figures/"),
+        ("Tab.~related, Fig.~gapmatrix, Fig.~gapsolution, Tab.~rqmap", "static / conceptual (literature review, TikZ); no code", "none"),
+        ("Fig.~protocol (TikZ architecture)", "static / conceptual; mirrors pipeline.py", "none"),
+        ("Tab.~protocol", "static: settings of configs/full.yaml", "configs/full.yaml"),
+        (r"Tab.~floor (94/62/46/30 and $U$)", r"closed form: protocol.py minimum\_zero\_failure\_upper\_bound; analyses\_design.py zero\_failure\_n", r"none (no data)"),
+        (r"Tab.~example = rev\_worked\_example", r"analyses\_misc.py: worked\_example", r"evidence + labels (credit, logistic, seed 1)"),
+        (r"Tab.~feasibility = rev\_generator\_feasibility; rev\_zero\_failure\_grid", r"analyses\_design.py: design", r"actionability\_labels.csv, statistical\_tests.csv"),
+        (r"Tab.~main = rev\_main\_primary, rev\_main\_proxy; Fig.~budget = rev\_budget\_coverage", r"analyses\_main.py: main\_results", r"baseline\_results.csv, actionability\_labels.csv"),
+        (r"Fig.~riskcoverage = rev\_risk\_coverage\_primary/\_proxy; rev\_matched", r"analyses\_main.py: matched\_coverage", r"candidate\_scores.csv (v0.3.4: risk\_coverage.csv)"),
+        (r"Tab.~supervised = rev\_supervised", r"analyses\_v040.py: supervised", r"baseline\_results.csv"),
+        (r"Tab.~stats = rev\_stats", r"inference.py; analyses\_main.py: statistics\_keys", r"baseline\_results.csv, statistical\_tests*.csv"),
+        (r"Tab.~stage = rev\_stage\_decomposition", r"analyses\_design.py: stage\_decomposition", r"evidence + labels + scores"),
+        (r"Tab.~overlap = rev\_overlap; rev\_joint\_ablation", r"analyses\_design.py: overlap", r"actionability\_evidence.csv + labels"),
+        (r"Fig.~gatecal = rev\_gatecal\_scaling (figure, table)", r"analyses\_v040.py: gatecal\_scaling", r"gatecal\_scaling\_results.csv"),
+        (r"Tab.~app-scm, app-constraints, app-hyper, app-crosswalk = rev\_scm\_equations, rev\_constraints, rev\_hyperparameters, rev\_crosswalk; rev\_proxy\_protocol, rev\_signal\_definitions",
+         r"analyses\_misc.py: protocol\_tables", r"domains.py, evidence.py, configs/full.yaml (code, no results)"),
+        (r"rev\_calibration, rev\_shift", r"analyses\_main.py: calibration\_shift\_keys", r"risk\_predictions.csv, candidate\_scores.csv, shift\_results.csv"),
+        (r"rev\_ci, rev\_heterogeneity\_generator, rev\_distribution\_aurc", r"analyses\_main.py: heterogeneity", r"baseline\_results.csv"),
+        (r"rev\_heterogeneity\_aurc", r"analyses\_main.py: heterogeneity\_aurc", r"baseline\_results.csv"),
+        (r"rev\_logo", r"cross\_generator.py; analyses\_main.py: logo", r"cross\_generator\_results.csv"),
+        (r"rev\_runtime", r"analyses\_main.py: runtime", r"runtime\_metrics.csv"),
+        (r"rev\_label\_stability", r"analyses\_design.py: label\_stability", r"labels + SAA scores"),
+        (r"rev\_sens\_oracle, rev\_sens\_cert, rev\_sens\_family\_size", r"analyses\_design.py: sensitivity, family\_size\_sensitivity", r"evidence + labels + scores"),
+        (r"rev\_iid, rev\_dependence", r"analyses\_design.py: iid, dependence", r"candidate\_recourses.csv, labels, scores"),
+        (r"rev\_reachml\_aggregation, rev\_reachml\_by\_nfeatures", r"analyses\_v040.py: reachml\_aggregation", r"reachml\_responsiveness.csv, candidate\_scores.csv"),
+        (r"rev\_mc\_stability", r"mc\_study.py; analyses\_v040.py: mc\_stability", r"mc\_agreement.csv, mc\_certification.csv"),
+        (r"rev\_patch\_prepost", r"analyses\_misc.py: patch\_prepost, patch\_branch\_check", r"results/full vs results/full\_v040"),
+        (r"generated/values.tex (all \textbackslash Res... values)", r"scripts/build\_paper\_artifacts.py", r"analysis folder: keys/, tables/, figures/"),
     ]
-    cross = [[a, b, c] for a, b, c in rows]
-    # Double-column table* (\textwidth ~ 18.2 cm): 6.2 + 6.0 + 5.0 cm + 4 tabcolsep.
-    write_tabular(ctx.table("rev_crosswalk.tex"), "@{}p{6.2cm}p{6.0cm}p{5.0cm}@{}", ["Displayed table/figure", "Generating code (src/saa\_xai/[revision/] or scripts/)", "Input artifact (run csv/)"], cross,
+    cross = [[a_, b_, c_] for a_, b_, c_ in rows]
+    # Double-column table* (\textwidth ~ 18.2 cm): 6.4 + 6.0 + 4.8 cm + 4 tabcolsep.
+    write_tabular(ctx.table("rev_crosswalk.tex"), r"@{}p{6.2cm}@{\hspace{4pt}}p{6.0cm}@{\hspace{4pt}}p{4.9cm}@{}",
+                  [r"Article/supplement item and file", r"Generating code (src/saa\_xai/[revision/] or scripts/)", r"Input artifact (run csv/)"], cross,
                   notes="double-column table*; one command for everything: scripts/run_revision.py --profile full --seeds 30")
     ctx.save_keys(keys)
 
@@ -221,33 +228,65 @@ def patch_branch_check(ctx: Ctx, config_path: Path) -> None:
 
 
 def patch_prepost(ctx: Ctx, old_root: Path) -> None:
-    """Pre-patch (archived v0.3.4) vs re-execution under the final code for the 630 pre-patch blocks."""
+    """Archived v0.3.4 vs re-execution under the final code (R1.12).
+
+    Arm ``pre-patch``: the 630 blocks executed before the ReachML adapter patch (6 SCM + Breast
+    Cancer).  Arm ``control``: the 270 blocks executed after the patch (Wine, Iris, Diabetes), which
+    must also be identical on every unchanged path; a difference there would point to a cause other
+    than the patch.
+    """
+    from .data import method_label
     keys = ctx.keys("P03_patch_prepost")
     old = RunData(old_root)
     new = ctx.run
-    diff = compare_baseline(old, new, domains=list(PRE_PATCH_DOMAINS), methods=None)
     original = {"SAA", "no_gate", "random_matched_coverage_diagnostic", "cost", "distance", "predictive_uncertainty", "candidate_verification_control",
                 "reachable_set_verification_adapted_iclr2024", "feature_responsiveness_adapted_iclr2025", "reachml_responsiveness_official", "execution_robustness_control", "random"}
-    diff = diff[diff.method.isin(original)]
-    diff.to_csv(ctx.csv("patch_prepost_families.csv"), index=False)
-    summ = summarize(diff)
+    all_old = set(old.read("baseline_results.csv", usecols=["dataset"])["dataset"].unique())
+    control_domains = sorted(all_old - set(PRE_PATCH_DOMAINS))
+    arms = {"pre-patch": list(PRE_PATCH_DOMAINS), "control": control_domains}
+    summaries, cand_rows = [], []
+    for arm, domains in arms.items():
+        if not domains:
+            continue
+        diff = compare_baseline(old, new, domains=domains, methods=None)
+        diff = diff[diff.method.isin(original)].assign(arm=arm)
+        diff.to_csv(ctx.csv(f"patch_prepost_families_{arm.replace('-', '')}.csv"), index=False)
+        summ = summarize(diff).assign(arm=arm)
+        summaries.append(summ)
+        cand = compare_candidates(old, new, domains=domains)
+        for k, v in cand.items():
+            cand_rows.append({"arm": arm, "file": k, **{kk: vv for kk, vv in v.items() if kk != "max_abs_diff"}, **{f"maxdiff_{c}": d for c, d in v["max_abs_diff"].items()}})
+
+        def mx(method, col, diff=diff):
+            sub = diff[diff.method == method][f"absdiff_{col}"]
+            return float(sub.replace(np.inf, np.nan).max()) if len(sub) else float("nan")
+
+        if arm == "pre-patch":
+            keys.add("ResPatchMaxAbsDiffCovReach", mx("reachml_responsiveness_official", "coverage"), "pct3")
+            keys.add("ResPatchMaxAbsDiffAurcReach", mx("reachml_responsiveness_official", "aurc"), "dec4")
+            keys.add("ResPatchMaxAbsDiffCovSaa", mx("SAA", "coverage"), "pct3")
+            keys.add("ResPatchFamiliesCompared", int(diff[diff.method == "SAA"].shape[0]), "int")
+        else:
+            allc = diff[[c for c in diff.columns if c.startswith("absdiff_coverage")]].replace(np.inf, np.nan)
+            alla = diff[[c for c in diff.columns if c.startswith("absdiff_aurc")]].replace(np.inf, np.nan)
+            keys.add("ResPatchControlMaxAbsDiffCov", float(allc.max().max()) if len(diff) else float("nan"), "pct3", note="270 post-patch blocks, all original methods and alphas")
+            keys.add("ResPatchControlMaxAbsDiffAurc", float(alla.max().max()) if len(diff) else float("nan"), "dec4")
+            keys.add("ResPatchControlFamiliesCompared", int(diff[diff.method == "SAA"].shape[0]), "int")
+    summ = pd.concat(summaries, ignore_index=True) if summaries else pd.DataFrame()
     summ.to_csv(ctx.csv("patch_prepost_summary.csv"), index=False)
-    cand = compare_candidates(old, new, domains=list(PRE_PATCH_DOMAINS))
-    pd.DataFrame([{"file": k, **{kk: vv for kk, vv in v.items() if kk != "max_abs_diff"}, **{f"maxdiff_{c}": d for c, d in v["max_abs_diff"].items()}} for k, v in cand.items()]).to_csv(ctx.csv("patch_prepost_candidates.csv"), index=False)
+    pd.DataFrame(cand_rows).to_csv(ctx.csv("patch_prepost_candidates.csv"), index=False)
     stats = compare_statistics(old, new)
     stats.to_csv(ctx.csv("patch_prepost_statistics.csv"), index=False)
-    def mx(method, col):
-        s = diff[diff.method == method][f"absdiff_{col}"]
-        return float(s.replace(np.inf, np.nan).max()) if len(s) else float("nan")
-    keys.add("ResPatchMaxAbsDiffCovReach", mx("reachml_responsiveness_official", "coverage"), "pct3")
-    keys.add("ResPatchMaxAbsDiffAurcReach", mx("reachml_responsiveness_official", "aurc"), "dec4")
-    keys.add("ResPatchMaxAbsDiffCovSaa", mx("SAA", "coverage"), "pct3")
-    keys.add("ResPatchFamiliesCompared", int(diff[diff.method == "SAA"].shape[0]), "int")
+    st_diff = stats[[c for c in stats.columns if c.startswith("absdiff_")]].replace(np.inf, np.nan)
+    keys.add("ResPatchStatsMaxAbsDiffP", float(stats["absdiff_p_value"].replace(np.inf, np.nan).max()) if len(stats) else float("nan"), "pval",
+             note="max |p(v0.3.4) - p(v0.4.0)| over the original statistical family")
     ctx.save_keys(keys)
     body = []
-    for r in summ.sort_values(["scope", "method"]).itertuples():
-        if r.method in ("random_matched_coverage_diagnostic",):
-            continue
-        body.append([("SCM" if r.scope == "Primary" else "BC"), r.method.replace("_", "\\_"), integer(r.families), pct(r.max_absdiff_coverage), dec(r.max_absdiff_aurc), integer(r.n_diff_coverage), integer(r.n_diff_threshold)])
-    write_tabular(ctx.table("rev_patch_prepost.tex"), "llrrrrr", ["Arm", "Method", "Families", r"max$|\Delta|$ cov.", r"max$|\Delta|$ AURC", r"$n_{\neq}$ cov.", r"$n_{\neq}$ thr."], body,
-                  notes="630 pre-patch blocks (6 SCM + Breast Cancer x 3 models x 30 seeds): archived v0.3.4 vs v0.4.0 re-execution, all alphas")
+    if not summ.empty:
+        for r in summ.sort_values(["arm", "method"], ascending=[False, True]).itertuples():
+            if r.method == "random_matched_coverage_diagnostic":
+                continue
+            body.append([r.arm, method_label(r.method) if r.method != "no_gate" else "No gate", integer(r.families), pct(r.max_absdiff_coverage),
+                         dec(r.max_absdiff_aurc), integer(r.n_diff_coverage), integer(r.n_diff_threshold)])
+    write_tabular(ctx.table("rev_patch_prepost.tex"), "@{}llrrrrr@{}", ["Arm", "Method", "Families", r"max$|\Delta|$ cov.", r"max$|\Delta|$ AURC", r"$n_{\neq}$ cov.", r"$n_{\neq}$ thr."], body,
+                  notes="pre-patch = 630 blocks (6 SCM + Breast Cancer); control = 270 post-patch blocks (Wine, Iris, Diabetes); archived v0.3.4 vs v0.4.0, all alphas")

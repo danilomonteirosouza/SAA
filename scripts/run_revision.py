@@ -358,6 +358,16 @@ def main(argv=None) -> int:
                 log("ARTIFACTS", f"paper contract check: ok={rep['ok']} missing_keys={len(rep['missing_keys'])} missing_tables={len(rep['missing_tables'])} missing_figures={len(rep['missing_figures'])}")
                 if args.profile == "full" and not rep["ok"]:
                     status["results"]["artifacts"]["exists"] = False
+                import check_latex_layout  # compiles a COPY of the paper; the paper tree is read-only
+                lay = check_latex_layout.check(paper, paper_root, out / "latex_check")
+                (paper_root / "latex_layout_check.json").write_text(json.dumps(lay, indent=2), encoding="utf-8")
+                if lay.get("status") == "ok":
+                    status["results"]["latex_layout"] = {"boxes_total": lay["boxes_total"], "boxes_in_generated_tables": lay["boxes_in_generated_tables"],
+                                                         "compile_errors": lay["compile_errors"]}
+                    log("ARTIFACTS", f"LaTeX layout check: boxes_total={lay['boxes_total']} in generated tables={lay['boxes_in_generated_tables']} errors={lay['compile_errors']}")
+                else:
+                    status["results"]["latex_layout"] = lay
+                    log("ARTIFACTS", f"LaTeX layout check skipped: {lay.get('reason')}")
             log("ARTIFACTS", json.dumps(status["results"]["artifacts"]))
         ok = True
         for name, res in status["results"].items():

@@ -58,7 +58,7 @@ OUTPUT_COLUMNS: dict[str, list[str]] = {
     "risk_coverage.csv": ["dataset","domain_family","oracle_kind","analysis_scope","model","seed","alpha","generator","method","coverage","risk"],
     "baseline_results.csv": ["dataset","domain_family","oracle_kind","analysis_scope","model","seed","alpha","generator","method","narr","coverage","useful_coverage","aurc","failure_reduction","certified_upper_bound","threshold","gate_cal_n","gate_cal_accepted","has_release_region","test_risk_violation"],
     "ablation_results.csv": ["dataset","domain_family","model","seed","alpha","generator","ablation","narr","coverage","useful_coverage","certified_upper_bound","aurc","threshold","gate_cal_accepted"],
-    "cross_generator_results.csv": ["dataset","domain_family","model","seed","held_out_generator","alpha","risk","coverage","useful_coverage","upper_bound","threshold","transfer_mode","narr","threshold_family_size","gate_cal_n","gate_cal_accepted"],
+    "cross_generator_results.csv": ["dataset","domain_family","model","seed","held_out_generator","alpha","risk","coverage","useful_coverage","upper_bound","threshold","transfer_mode","narr","threshold_family_size","gate_cal_n","gate_cal_accepted","status"],
     "runtime_metrics.csv": ["dataset","domain_family","model","seed","seconds","backend","device","runtime_scope","cuda_eligible","active_provider","last_fallback_reason","fallback_count","fallback_reasons"],
     "certification_results.csv": ["dataset","domain_family","oracle_kind","model","seed","generator","method","alpha","delta","threshold_candidate","accepted","total","failures","empirical_risk","upper_risk_bound","gate_cal_coverage","certified","selected","certification_unit","confidence_scope","threshold_source"],
     "shift_results.csv": ["dataset","domain_family","model","seed","alpha","generator","method","shift_magnitude","narr","coverage","useful_coverage","certificate_transfer","id_certificate_upper_bound"],
@@ -1251,7 +1251,7 @@ def run_experiment(config: Config, *, resume: bool = False, hard_exit: bool = Fa
                     for variant, _keep in variants:
                         rm, cal, cols = ablation_models[variant]
                         for generator_name in generator_names:
-                            cert_a, _ = _generator_certificate(generator_name=generator_name, split_bundles=split_bundles, risk_model=rm, calibrator=cal, columns=cols, alpha=alpha, delta=delta, min_accept=min_accept)
+                            cert_a, _ = _generator_certificate(generator_name=generator_name, split_bundles=split_bundles, risk_model=rm, calibrator=cal, columns=cols, alpha=alpha, delta=delta, min_accept=min_accept, threshold_points=threshold_points)
                             test = split_bundles["test"][generator_name]; score = cal.transform(rm.predict_failure_probability(test["evidence"][:, cols])); rel = release_mask(score, cert_a); metric = selective_metrics(test["actionable"], rel)
                             rows["ablation_results.csv"].append({"dataset": dataset, "domain_family": domain.domain_family, "model": model_name, "seed": seed, "alpha": alpha, "generator": generator_name, "ablation": variant, "narr": metric.non_actionable_recommendation_rate, "coverage": metric.actionability_coverage, "useful_coverage": metric.useful_recourse_coverage, "certified_upper_bound": cert_a.upper_risk_bound, "aurc": actionability_aurc(score, test["actionable"]) if len(score) else float("nan"), "threshold": cert_a.threshold if cert_a.threshold is not None else float("nan"), "gate_cal_accepted": cert_a.accepted})
 

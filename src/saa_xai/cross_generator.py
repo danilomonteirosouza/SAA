@@ -23,6 +23,13 @@ class CrossGeneratorResult:
     threshold_family_size: int = 0
     gate_cal_n: int = 0
     gate_cal_accepted: int = 0
+    status: str = "ok"
+
+
+def _skipped(held_out: str, alpha: float, status: str) -> CrossGeneratorResult:
+    nan = float("nan")
+    return CrossGeneratorResult(held_out_generator=held_out, alpha=float(alpha), risk=nan, coverage=nan, useful_coverage=nan,
+                                upper_bound=nan, threshold=None, narr=nan, status=status)
 
 
 def leave_one_generator_out(
@@ -59,12 +66,15 @@ def leave_one_generator_out(
         X_rc=np.vstack([evidence["risk_cal"][g] for g in source])
         y_rc=np.concatenate([actionable["risk_cal"][g] for g in source])
         if min(len(X_train),len(X_rc),len(evidence["gate_cal"][held_out]),len(evidence["test"][held_out]))==0:
+            # Recorded instead of silently dropped (empty source or target split).
+            results.append(_skipped(held_out, alpha, "skipped_empty_source_or_target_split"))
             continue
         model=ActionabilityRiskModel(seed=seed).fit(X_train,y_train)
         raw=model.predict_failure_probability(X_rc)
         cal=make_calibrator(calibrator_name,seed=seed).fit(raw,(~y_rc).astype(int))
         X_rc_target=evidence["risk_cal"][held_out]
         if len(X_rc_target)==0:
+            results.append(_skipped(held_out, alpha, "skipped_empty_heldout_riskcal"))
             continue
         target_rc=cal.transform(model.predict_failure_probability(X_rc_target))
         thresholds=fixed_threshold_grid(target_rc,points=min(int(threshold_points),max(2,target_rc.size)))

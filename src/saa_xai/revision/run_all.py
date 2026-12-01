@@ -20,8 +20,8 @@ from pathlib import Path
 from .common import Ctx
 from .data import RunData
 
-ANALYSES = ["main", "statistics", "calibration", "logo", "runtime", "heterogeneity", "matched", "design", "overlap",
-            "label_stability", "sensitivity", "iid", "stages", "supervised", "reachml", "gatecal", "mc", "worked_example",
+ANALYSES = ["main", "statistics", "calibration", "logo", "runtime", "heterogeneity", "heterogeneity_aurc", "matched", "design", "overlap",
+            "label_stability", "sensitivity", "family_size", "iid", "dependence", "stages", "supervised", "reachml", "gatecal", "mc", "worked_example",
             "protocol", "patch_check", "patch_prepost"]
 
 
@@ -41,6 +41,7 @@ def run_all(*, results: Path, out: Path, gatecal: Path | None = None, mc: Path |
     plan = {
         "main": lambda: M.main_results(ctx), "statistics": lambda: M.statistics_keys(ctx), "calibration": lambda: M.calibration_shift_keys(ctx),
         "logo": lambda: M.logo(ctx), "runtime": lambda: M.runtime(ctx), "heterogeneity": lambda: M.heterogeneity(ctx),
+        "heterogeneity_aurc": lambda: M.heterogeneity_aurc(ctx), "family_size": lambda: D.family_size_sensitivity(ctx), "dependence": lambda: D.dependence(ctx),
         "matched": lambda: M.matched_coverage(ctx), "design": lambda: D.design(ctx), "overlap": lambda: D.overlap(ctx),
         "label_stability": lambda: D.label_stability(ctx, replicates=replicates), "sensitivity": lambda: D.sensitivity(ctx),
         "iid": lambda: D.iid(ctx), "stages": lambda: D.stage_decomposition(ctx), "supervised": lambda: V.supervised(ctx),
