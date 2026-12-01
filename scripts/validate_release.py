@@ -8,7 +8,7 @@ from release_common import source_tree_digest
 
 ROOT=Path(__file__).resolve().parents[1]
 ENV=os.environ.copy(); ENV['PYTHONPATH']=str(ROOT/'src')+os.pathsep+ENV.get('PYTHONPATH',''); ENV.update({'OMP_NUM_THREADS':'1','MKL_NUM_THREADS':'1','OPENBLAS_NUM_THREADS':'1','NUMEXPR_NUM_THREADS':'1','MPLBACKEND':'Agg'})
-VERSION='0.3.4'
+VERSION='0.4.0'
 
 
 def run(name, command, *, cwd=ROOT, env=None, timeout=240):

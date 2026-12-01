@@ -30,17 +30,20 @@ def estimate_protocol_cost(exp: dict[str, Any]) -> ProtocolCostEstimate:
     if max_instances is None:
         raise ValueError("A bounded max_recourse_instances_per_split is required for cost estimation")
     m = int(max_instances)
+    caps = {str(k): int(v) for k, v in dict(exp.get("split_instance_caps", {}) or {}).items()}
+    per_split = [caps.get(name, m) for name in ("assurance_train", "risk_cal", "gate_cal", "test")]
     # Recourse candidates are built on assurance_train, risk_cal, gate_cal and test.
-    base = domains * models * seeds * g * m * 4
+    base = domains * models * seeds * g * sum(per_split)
     # Shift candidate bundles are generated once per magnitude and then reused for all alpha values.
     shifts = len(exp.get("shift_magnitudes", []))
     shift = domains * models * seeds * g * m * shifts
     total = base + shift
     oracle_samples = int(exp.get("oracle_samples", 1))
     robustness_samples = int(exp.get("robustness_samples", 1))
-    # Shift uses at most the configured counts in this conservative upper bound.
-    oracle = total * oracle_samples
-    robust = total * robustness_samples
+    shift_oracle = int(exp.get("shift_oracle_samples", oracle_samples))
+    shift_robust = int(exp.get("shift_robustness_samples", robustness_samples))
+    oracle = base * oracle_samples + shift * shift_oracle
+    robust = base * robustness_samples + shift * shift_robust
 
     settings = dict(exp.get("generator_settings", {}))
     per_candidate = 0

@@ -1,6 +1,6 @@
 profile: full
 output:
-  root: results/full
+  root: results/full_v040
 compute:
   backend: auto
   allow_cpu_fallback: true
@@ -133,5 +133,16 @@ experiment:
     max_oracle_counterfactual_evaluations: 450000000
     max_robustness_counterfactual_evaluations: 115000000
     max_generator_objective_evaluations: 150000000
+  # v0.4.0 revision settings (reviewer-driven; see docs/REVISION_V040.md)
+  shift_oracle_samples: 128
+  shift_robustness_samples: 32
+  supervised_baselines: true
+  revision_unsupervised_scores: true
+  reachml_aggregations:
+  - mean
+  - min
+  - wmean
+  - noisyor
+  - product
   official_gate_plugins: []
   official_generator_plugins: []

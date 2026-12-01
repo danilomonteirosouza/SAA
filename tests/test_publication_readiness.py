@@ -119,10 +119,17 @@ def test_risk_control_resolution_blocks_structurally_impossible_alpha():
         validate_protocol_budget(exp)
 
 
-def test_publication_runtime_preflight_fails_before_owned_output_is_touched(tmp_path):
+def test_publication_runtime_preflight_fails_before_owned_output_is_touched(tmp_path, monkeypatch):
     from saa_xai.pipeline import run_experiment
     from saa_xai.safety import OUTPUT_SENTINEL
     import json
+    import saa_xai.publication as publication
+    # Environment-independent: simulate the runtime preflight failure (e.g. an
+    # unsupported Python for the pinned ReachML).  Without this, a machine that
+    # satisfies the preflight would execute the complete 900-block FULL here.
+    def _fail(config):
+        raise RuntimeError("Publication FULL requires Python >=3.10,<3.13 for reachml==0.2.0a1")
+    monkeypatch.setattr(publication, "assert_publication_runtime_ready", _fail)
     base=load_config(ROOT/'configs/full.yaml')
     raw=copy.deepcopy(base.raw); out=tmp_path/'owned'/'full'; out.mkdir(parents=True)
     (out/OUTPUT_SENTINEL).write_text(json.dumps({'owner':'selective-actionability-assurance','scientific_fingerprint':'old'}))

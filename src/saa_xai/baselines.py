@@ -359,10 +359,23 @@ class ReachMLOfficialResponsivenessScorer(GateScorer):
         return self
 
     def score(self, candidates, *, model, context, rng):
+        scores, _ = self.score_with_details(candidates, model=model, context=context, rng=rng)
+        return scores
+
+    def score_with_details(self, candidates, *, model, context, rng):
+        """Return (candidate scores, raw official responsiveness matrix).
+
+        The raw matrix has one row per candidate and one column per feature and
+        is exactly the value returned by the authors' ``ResponsivenessScorer``.
+        The candidate score uses the original ``max`` aggregation over directly
+        changed features (see :func:`reachml_aggregate`).  Returning the matrix
+        lets the pipeline persist it and evaluate alternative aggregations
+        without additional ReachML calls (R1.6).
+        """
         if self._scorer is None or self._feature_names is None:
             raise RuntimeError("ReachMLOfficialResponsivenessScorer is not fitted")
         if not candidates:
-            return np.empty(0, dtype=float)
+            return np.empty(0, dtype=float), np.empty((0, len(self._feature_names)), dtype=float)
         import pandas as pd
         X = np.vstack([c.original for c in candidates])
         frame = pd.DataFrame(X, columns=self._feature_names)
@@ -378,9 +391,51 @@ class ReachMLOfficialResponsivenessScorer(GateScorer):
             raise RuntimeError(f"Unexpected ReachML responsiveness shape {response.shape}; expected {X.shape}")
         if not np.all(np.isfinite(response)):
             raise RuntimeError("ReachML responsiveness returned non-finite values")
-        out = []
-        for row, candidate in zip(response, candidates, strict=True):
-            changed = np.flatnonzero(candidate.action_mask)
-            responsiveness = float(np.max(row[changed])) if changed.size else 0.0
-            out.append(1.0 - float(np.clip(responsiveness, 0.0, 1.0)))
-        return np.asarray(out, dtype=float)
+        masks = np.vstack([c.action_mask for c in candidates])
+        out = reachml_aggregate(response, masks, np.vstack([np.abs(c.action_delta) for c in candidates]), "max")
+        return out, response
+
+
+REACHML_AGGREGATIONS: tuple[str, ...] = ("max", "mean", "min", "wmean", "noisyor", "product")
+
+
+def reachml_aggregate(response: np.ndarray, action_mask: np.ndarray, abs_action_delta: np.ndarray, how: str) -> np.ndarray:
+    """Map ReachML feature responsiveness to a lower-is-safer candidate score.
+
+    Let C be the set of features the candidate changes directly (action mask)
+    and r_j in [0,1] the official ReachML responsiveness of feature j for the
+    factual point.  The candidate score is ``1 - agg({r_j : j in C})`` and
+    ``1`` when C is empty (no actionable change => least safe).  Supported
+    aggregations: ``max`` (v0.3.4 mapping), ``mean``, ``min``, ``wmean``
+    (sum_j |d_j| r_j / sum_j |d_j| with d the direct action change; plain mean
+    if all |d_j| are zero), ``noisyor`` (1 - prod_j (1 - r_j)) and ``product``
+    (prod_j r_j).
+    """
+    R = np.clip(np.asarray(response, dtype=float), 0.0, 1.0)
+    M = np.asarray(action_mask, dtype=bool)
+    D = np.abs(np.asarray(abs_action_delta, dtype=float))
+    if R.ndim != 2 or M.shape != R.shape or D.shape != R.shape:
+        raise ValueError("response, action_mask and abs_action_delta must share one 2-D shape")
+    if how not in REACHML_AGGREGATIONS:
+        raise ValueError(f"Unknown ReachML aggregation: {how}")
+    out = np.ones(R.shape[0], dtype=float)
+    for i in range(R.shape[0]):
+        idx = np.flatnonzero(M[i])
+        if idx.size == 0:
+            continue
+        r = R[i, idx]
+        if how == "max":
+            value = float(np.max(r))
+        elif how == "mean":
+            value = float(np.mean(r))
+        elif how == "min":
+            value = float(np.min(r))
+        elif how == "wmean":
+            w = D[i, idx]
+            value = float(np.sum(w * r) / np.sum(w)) if np.sum(w) > 0 else float(np.mean(r))
+        elif how == "noisyor":
+            value = float(1.0 - np.prod(1.0 - r))
+        else:
+            value = float(np.prod(r))
+        out[i] = 1.0 - float(np.clip(value, 0.0, 1.0))
+    return out

@@ -119,7 +119,7 @@ def audit_project(root: Path, smoke_output: Path | None = None, positive_output:
     add("R007","Ablation includes full SAA reference",_source_contains(root,"src/saa_xai/pipeline.py","SAA_full"),"SAA_full")
     add("R008","OOD/shift is integrated into the execution pipeline",_source_contains(root,"src/saa_xai/pipeline.py","shift_results.csv") and _source_contains(root,"src/saa_xai/pipeline.py","not_guaranteed_under_shift"),"shift output + guarantee disclaimer")
     add("R009","Subgroup heterogeneity is integrated into pipeline",_source_contains(root,"src/saa_xai/pipeline.py","subgroup_results.csv"),"subgroup output")
-    add("R010","Cross-generator test fits risk model without held-out generator and target-calibrates its gate",_source_contains(root,"src/saa_xai/cross_generator.py","risk_model_unseen_generator_target_gatecal"),"explicit transfer mode")
+    add("R010","Cross-generator test fits risk model without held-out generator, builds the m<=6 threshold family from the held-out generator's own risk-cal scores and target-calibrates its gate",_source_contains(root,"src/saa_xai/cross_generator.py","risk_model_unseen_generator_own_riskcal_thresholds") and _source_contains(root,"src/saa_xai/cross_generator.py","threshold_points"),"explicit transfer mode (v0.4.0)")
     full=yaml.safe_load((root/"configs/full.yaml").read_text(encoding="utf-8")); exp=full["experiment"]
     primary=list(exp.get("primary_inference_domains",[])); domains=list(exp.get("domains",[]))
     add("R011","FULL has at least six distinct pre-specified primary synthetic-SCM benchmark blocks",len(primary)>=6 and len(set(primary))==len(primary) and set(primary).issubset(set(primary_inference_domains())),primary)
@@ -133,7 +133,7 @@ def audit_project(root: Path, smoke_output: Path | None = None, positive_output:
     add("R019","Official paper adapter requires immutable provenance",_source_contains(root,"src/saa_xai/recourse/official_adapters.py","revision"),"paper/repository/revision")
     add("R020","Reference generators are not mislabeled as exact paper implementations",_source_contains(root,"src/saa_xai/recourse/published_reference.py","not") and _source_contains(root,"src/saa_xai/recourse/published_reference.py","iCARMA"),"transparent labeling")
     add("R021","Holm multiplicity correction is implemented for confirmatory comparisons",_source_contains(root,"src/saa_xai/statistics.py","holm_adjust") and _source_contains(root,"src/saa_xai/pipeline.py","p_value_holm"),"Holm")
-    add("R022","Dataset/domain remains the inferential block",_source_contains(root,"src/saa_xai/statistics.py","dataset_col") and _source_contains(root,"src/saa_xai/pipeline.py","primary_synthetic_scm"),"dataset block")
+    add("R022","Dataset/domain remains the inferential block",_source_contains(root,"src/saa_xai/statistics.py","dataset_col") and (_source_contains(root,"src/saa_xai/pipeline.py","primary_synthetic_scm") or _source_contains(root,"src/saa_xai/inference.py","primary_synthetic_scm")),"dataset block")
     add("R023","CPU/CUDA execution is described as GPU-first hybrid, not GPU-only",_source_contains(root,"src/saa_xai/pipeline.py","GPU-first hybrid"),"runtime scope")
     add("R024","Crash-safe persistence occurs before checkpoint completion",(
         _source_contains(root,"src/saa_xai/pipeline.py","flush()\n                    checkpoint_store.mark_complete")
@@ -202,8 +202,8 @@ def audit_project(root: Path, smoke_output: Path | None = None, positive_output:
     postzip_same_validator=("post_extraction_definitive_validator" in build_text and "scripts/validate_release.py" in build_text and "dynamic_semantic_audit" in validate_text and "positive_release_hard_blocker" in validate_text)
     add("R054","Post-extraction release validation reruns the same definitive validator including dynamic smoke and positive-release audit",postzip_same_validator,"same definitive validator after extraction")
     add("R055","A dedicated positive-release smoke configuration is part of the release contract",(root/"configs/positive_release_smoke.yaml").is_file(),"configs/positive_release_smoke.yaml")
-    version_ok='version = "0.3.4"' in (root/"pyproject.toml").read_text(encoding="utf-8") and '__version__ = "0.3.4"' in (root/"src/saa_xai/__init__.py").read_text(encoding="utf-8")
-    add("R056","Package metadata uses one release version",version_ok,"v0.3.4")
+    version_ok='version = "0.4.0"' in (root/"pyproject.toml").read_text(encoding="utf-8") and '__version__ = "0.4.0"' in (root/"src/saa_xai/__init__.py").read_text(encoding="utf-8")
+    add("R056","Package metadata uses one release version",version_ok,"v0.4.0")
 
     add("R057","Publication FULL uses exactly 30 unique seeds",list(exp.get("seeds",[]))==list(range(1,31)),exp.get("seeds"))
     validate_text=(root/"scripts/validate_release.py").read_text(encoding="utf-8") if (root/"scripts/validate_release.py").exists() else ""
@@ -215,8 +215,8 @@ def audit_project(root: Path, smoke_output: Path | None = None, positive_output:
     add("R059","ReachML signed step bounds cover the configured absolute action interval from every fitted factual value",reachml_bounds_ok,"lower-max / upper-min worst-case displacement")
     try:
         code_ocean_cfg=load_config(root/"configs/code_ocean.yaml")
-        co_ok=(str(code_ocean_cfg.output_root)=="/results/saa_full" and code_ocean_cfg.scientific_fingerprint==full_cfg.scientific_fingerprint and (root/"code_ocean/run.sh").is_file())
-        co_evidence={"output_root":str(code_ocean_cfg.output_root),"scientific_fingerprint_equal":code_ocean_cfg.scientific_fingerprint==full_cfg.scientific_fingerprint}
+        co_ok=(code_ocean_cfg.output_root.as_posix()=="/results/saa_full" and code_ocean_cfg.scientific_fingerprint==full_cfg.scientific_fingerprint and (root/"code_ocean/run.sh").is_file())
+        co_evidence={"output_root":code_ocean_cfg.output_root.as_posix(),"scientific_fingerprint_equal":code_ocean_cfg.scientific_fingerprint==full_cfg.scientific_fingerprint}
     except Exception as error:
         co_ok=False; co_evidence=f"{type(error).__name__}: {error}"
     add("R060","Code Ocean profile preserves the locked science and writes generated artifacts under /results",co_ok,co_evidence)
@@ -232,8 +232,8 @@ def audit_project(root: Path, smoke_output: Path | None = None, positive_output:
     add("R063","DEMO is the minimum end-to-end hardware profile and disables optional expensive analyses",demo_min,demo_evidence)
     try:
         co_demo=load_config(root/"configs/code_ocean_demo.yaml")
-        co_demo_ok=(str(co_demo.output_root)=="/results/saa_demo" and co_demo.scientific_fingerprint==demo_cfg.scientific_fingerprint and (root/"code_ocean/run_demo.sh").is_file() and (root/"code_ocean/run_full.sh").is_file())
-        co_demo_evidence={"output_root":str(co_demo.output_root),"scientific_fingerprint_equal":co_demo.scientific_fingerprint==demo_cfg.scientific_fingerprint}
+        co_demo_ok=(co_demo.output_root.as_posix()=="/results/saa_demo" and co_demo.scientific_fingerprint==demo_cfg.scientific_fingerprint and (root/"code_ocean/run_demo.sh").is_file() and (root/"code_ocean/run_full.sh").is_file())
+        co_demo_evidence={"output_root":co_demo.output_root.as_posix(),"scientific_fingerprint_equal":co_demo.scientific_fingerprint==demo_cfg.scientific_fingerprint}
     except Exception as error:
         co_demo_ok=False; co_demo_evidence=f"{type(error).__name__}: {error}"
     add("R064","Code Ocean has a safe minimal DEMO default and a separate explicit 30-seed FULL runner",co_demo_ok,co_demo_evidence)

@@ -1,0 +1,137 @@
+profile: full
+output:
+  root: results/full
+compute:
+  backend: auto
+  allow_cpu_fallback: true
+  deterministic: true
+  strict_deterministic: false
+  dtype: float64
+  min_batch_size: 256
+  max_batch_size: 16384
+experiment:
+  publication_protocol: true
+  publication_requirements: configs/publication_requirements.yaml
+  dependency_lock: configs/publication_dependency_lock.yaml
+  primary_domain_manifest: configs/primary_domains_manifest.yaml
+  domains:
+  - credit_scm
+  - employment_scm
+  - administrative_scm
+  - education_scm
+  - housing_scm
+  - mobility_scm
+  - breast_cancer_real
+  - wine_real
+  - iris_real
+  - diabetes_binarized_real
+  primary_inference_domains:
+  - credit_scm
+  - employment_scm
+  - administrative_scm
+  - education_scm
+  - housing_scm
+  - mobility_scm
+  models:
+  - logistic
+  - random_forest
+  - hist_gb
+  seeds:
+  - 1
+  - 2
+  - 3
+  - 4
+  - 5
+  - 6
+  - 7
+  - 8
+  - 9
+  - 10
+  - 11
+  - 12
+  - 13
+  - 14
+  - 15
+  - 16
+  - 17
+  - 18
+  - 19
+  - 20
+  - 21
+  - 22
+  - 23
+  - 24
+  - 25
+  - 26
+  - 27
+  - 28
+  - 29
+  - 30
+  risk_budgets:
+  - 0.05
+  - 0.075
+  - 0.1
+  - 0.15
+  primary_alpha: 0.05
+  primary_metric: coverage
+  primary_comparator: reachml_responsiveness_official
+  confidence_delta: 0.05
+  calibrator: platt
+  threshold_grid_points: 5
+  samples_per_domain: 3000
+  oracle_samples: 128
+  robustness_samples: 32
+  oracle_success_threshold: 0.8
+  plausibility_neighbors: 15
+  min_gate_accept: 20
+  max_recourse_instances_per_split: 100
+  cross_generator: true
+  shift_magnitudes:
+  - 0.25
+  - 0.5
+  generators:
+  - nearest_positive
+  - face_reference
+  - care_reference
+  - individualized_causal_oracle
+  - causal_moea_reference
+  - icarma_objective_reproduction_2026
+  baseline_methods:
+  - cost
+  - distance
+  - predictive_uncertainty
+  - candidate_verification_control
+  - reachable_set_verification_adapted_iclr2024
+  - feature_responsiveness_adapted_iclr2025
+  - reachml_responsiveness_official
+  - execution_robustness_control
+  - random
+  baseline_settings:
+    verification_max_states: 2500
+    verification_points_per_feature: 7
+    frs_samples: 32
+    reachml_responsiveness_samples: 50
+    execution_robustness_samples: 32
+  split_proportions:
+    predictor_train: 0.4
+    assurance_train: 0.2
+    risk_cal: 0.15
+    gate_cal: 0.15
+    test: 0.1
+  generator_settings:
+    face_neighbors: 12
+    care_population: 32
+    care_generations: 2
+    causal_oracle_candidates: 64
+    moea_population: 32
+    moea_generations: 2
+    icarma_candidates: 64
+    icarma_actionable_fraction: 0.75
+    icarma_preference_sigma: 0.35
+  compute_budget:
+    max_candidate_recourses: 3500000
+    max_oracle_counterfactual_evaluations: 450000000
+    max_robustness_counterfactual_evaluations: 115000000
+    max_generator_objective_evaluations: 150000000
+  official_gate_plugins: []
+  official_generator_plugins: []

@@ -117,7 +117,7 @@ def test_code_ocean_demo_matches_demo_science_except_output():
     root=Path(__file__).resolve().parents[1]
     demo=load_config(root/'configs/demo.yaml')
     co=load_config(root/'configs/code_ocean_demo.yaml')
-    assert str(co.output_root)=='/results/saa_demo'
+    assert co.output_root.as_posix()=='/results/saa_demo'
     assert co.scientific_fingerprint==demo.scientific_fingerprint
     assert (root/'code_ocean/run_demo.sh').is_file()
     assert (root/'code_ocean/run_full.sh').is_file()

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "selective-actionability-assurance"
-version = "0.3.4"
+version = "0.4.0"
 description = "Selective Actionability Assurance for actionable XAI and algorithmic recourse"
 readme = "README.md"
 requires-python = ">=3.10"

@@ -33,7 +33,7 @@ class JsonLineFormatter(logging.Formatter):
 def build_logger(log_dir: Path, name: str = "saa_xai") -> logging.Logger:
     log_dir.mkdir(parents=True, exist_ok=True)
     logger = logging.getLogger(name)
-    logger.handlers.clear()
+    close_logger(logger)
     logger.setLevel(logging.INFO)
     logger.propagate = False
 
@@ -50,6 +50,16 @@ def build_logger(log_dir: Path, name: str = "saa_xai") -> logging.Logger:
     event_handler.setFormatter(JsonLineFormatter())
     logger.addHandler(event_handler)
     return logger
+
+
+def close_logger(logger: logging.Logger) -> None:
+    """Flush and close every handler (Windows keeps open log files locked)."""
+    for handler in list(logger.handlers):
+        try:
+            handler.flush(); handler.close()
+        except Exception:
+            pass
+        logger.removeHandler(handler)
 
 
 def log(logger: logging.Logger, stage: str, message: str) -> None:

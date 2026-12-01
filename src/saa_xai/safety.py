@@ -5,6 +5,8 @@ import os
 import shutil
 from pathlib import Path
 
+from . import __version__
+
 OUTPUT_SENTINEL = ".saa-output-root.json"
 
 
@@ -60,6 +62,22 @@ def owned_output_root(path: str | Path) -> bool:
     return payload.get("owner") == "selective-actionability-assurance"
 
 
+def archived_run_version(path: str | Path) -> str | None:
+    """Version of a *completed* run in ``path`` when it differs from this package.
+
+    Completed runs of earlier package versions (e.g. the archived v0.3.4 FULL in
+    ``results/full``) must never be erased by a fresh run of newer code.
+    """
+    manifest = _resolved(path) / "manifests" / "run_manifest.json"
+    if not manifest.is_file():
+        return None
+    try:
+        version = str(json.loads(manifest.read_text(encoding="utf-8")).get("version", ""))
+    except Exception:
+        return None
+    return version if version and version != __version__ else None
+
+
 def prepare_fresh_output_root(path: str | Path, *, scientific_fingerprint: str, project_root: str | Path | None = None) -> Path:
     target = assert_safe_output_root(path, project_root=project_root)
     if target.exists():
@@ -67,6 +85,12 @@ def prepare_fresh_output_root(path: str | Path, *, scientific_fingerprint: str, 
         if entries and not owned_output_root(target):
             raise RuntimeError(
                 f"Refusing to delete existing directory without {OUTPUT_SENTINEL}: {target}"
+            )
+        archived = archived_run_version(target)
+        if archived is not None:
+            raise RuntimeError(
+                f"Refusing to delete a completed run produced by package version {archived} "
+                f"(current {__version__}): {target}. Archived results are read-only; choose a new output root."
             )
         shutil.rmtree(target)
     target.mkdir(parents=True, exist_ok=True)

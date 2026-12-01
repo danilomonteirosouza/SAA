@@ -172,6 +172,26 @@ def _validate_config(raw: dict[str, Any]) -> None:
         if int(value) < 1:
             raise ValueError(f"baseline setting {key} must be positive")
 
+    # v0.4.0 revision settings.
+    caps=dict(exp.get("split_instance_caps", {}) or {})
+    unknown_caps=sorted(set(map(str,caps))-{"assurance_train","risk_cal","gate_cal","test"})
+    if unknown_caps:
+        raise ValueError(f"split_instance_caps has unknown splits: {unknown_caps}")
+    if any(int(v) < 1 for v in caps.values()):
+        raise ValueError("split_instance_caps values must be positive")
+    if int(exp.get("gate_cal_extra_samples", 0) or 0) < 0:
+        raise ValueError("gate_cal_extra_samples must be nonnegative")
+    grid=[int(v) for v in (exp.get("gate_cal_size_grid") or [])]
+    if any(v < 1 for v in grid):
+        raise ValueError("gate_cal_size_grid values must be positive")
+    for key in ("shift_oracle_samples","shift_robustness_samples"):
+        if key in exp and int(exp[key]) < 1:
+            raise ValueError(f"{key} must be positive")
+    from .baselines import REACHML_AGGREGATIONS
+    aggs=[str(v) for v in exp.get("reachml_aggregations", [])]
+    if set(aggs)-set(REACHML_AGGREGATIONS):
+        raise ValueError(f"reachml_aggregations must be a subset of {list(REACHML_AGGREGATIONS)}")
+
     threshold_points=int(exp.get("threshold_grid_points", 5))
     if threshold_points < 2 or threshold_points > 31:
         raise ValueError("threshold_grid_points must lie in [2,31]")

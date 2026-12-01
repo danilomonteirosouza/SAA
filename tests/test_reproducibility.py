@@ -30,8 +30,9 @@ def _small_config(root: Path, output: Path, path: Path):
 def _canonical_csv(path: Path) -> pd.DataFrame:
     frame = pd.read_csv(path)
     # Runtime wall-clock duration is intentionally not deterministic.
-    if "seconds" in frame.columns:
-        frame = frame.drop(columns=["seconds"])
+    timing = [c for c in frame.columns if c == "seconds" or c.startswith("seconds_")]
+    if timing:
+        frame = frame.drop(columns=timing)
     columns = list(frame.columns)
     if frame.empty:
         return frame

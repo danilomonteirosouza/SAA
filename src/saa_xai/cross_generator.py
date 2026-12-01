@@ -18,7 +18,11 @@ class CrossGeneratorResult:
     useful_coverage: float
     upper_bound: float
     threshold: float | None
-    transfer_mode: str = "risk_model_unseen_generator_target_gatecal"
+    transfer_mode: str = "risk_model_unseen_generator_own_riskcal_thresholds"
+    narr: float = float("nan")
+    threshold_family_size: int = 0
+    gate_cal_n: int = 0
+    gate_cal_accepted: int = 0
 
 
 def leave_one_generator_out(
@@ -30,13 +34,21 @@ def leave_one_generator_out(
     seed: int,
     calibrator_name: str = "platt",
     min_accept: int = 1,
+    threshold_points: int = 5,
 ) -> list[CrossGeneratorResult]:
     """Evaluate risk-model transfer to a generator excluded from fit/risk-cal.
 
-    The held-out generator is used only for *gate calibration* and final test.
-    This keeps the risk model and probability calibrator generator-unseen while
-    preserving a valid target-generator finite-sample certificate.  We do not
-    mislabel this as a zero-shot certificate.
+    v0.4.0 protocol (consistent with the main analysis): the failure-risk model
+    (assurance-train) and the Platt calibrator (risk-cal) are fitted on the
+    source generators only.  The threshold family is then built exactly as in
+    the main pipeline -- ``threshold_points`` quantiles plus release-all
+    (m <= threshold_points + 1) -- from the *scores* of the held-out
+    generator's own risk-cal candidates (no held-out labels are used before
+    gate-cal).  Certification uses the held-out generator's gate-cal and the
+    frozen rule is applied to its test split.  v0.3.4 used up to 31 quantiles
+    from the source generators' risk-cal (m <= 32), which was inconsistent with
+    the main analysis.  This is not a zero-shot certificate: the gate is
+    certified on target-generator gate-cal data.
     """
     generators=sorted(evidence["test"]); results=[]
     for held_out in generators:
@@ -51,8 +63,11 @@ def leave_one_generator_out(
         model=ActionabilityRiskModel(seed=seed).fit(X_train,y_train)
         raw=model.predict_failure_probability(X_rc)
         cal=make_calibrator(calibrator_name,seed=seed).fit(raw,(~y_rc).astype(int))
-        cal_rc=cal.transform(raw)
-        thresholds=fixed_threshold_grid(cal_rc,points=min(31,max(5,cal_rc.size)))
+        X_rc_target=evidence["risk_cal"][held_out]
+        if len(X_rc_target)==0:
+            continue
+        target_rc=cal.transform(model.predict_failure_probability(X_rc_target))
+        thresholds=fixed_threshold_grid(target_rc,points=min(int(threshold_points),max(2,target_rc.size)))
         X_gc=evidence["gate_cal"][held_out]; y_gc=actionable["gate_cal"][held_out]
         gc_score=cal.transform(model.predict_failure_probability(X_gc))
         cert=certify_thresholds(gc_score,(~y_gc).astype(int),thresholds,alpha=alpha,delta=delta,min_accept=min_accept)
@@ -63,5 +78,8 @@ def leave_one_generator_out(
             held_out_generator=held_out,alpha=float(alpha),risk=m.non_actionable_recommendation_rate,
             coverage=m.actionability_coverage,useful_coverage=m.useful_recourse_coverage,
             upper_bound=cert.upper_risk_bound,threshold=cert.threshold,
+            narr=m.non_actionable_recommendation_rate,
+            threshold_family_size=len(cert.certificates),
+            gate_cal_n=cert.candidates_tested, gate_cal_accepted=cert.accepted,
         ))
     return results

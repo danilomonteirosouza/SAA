@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 
 from .artifacts import ArtifactStore
-from .baselines import default_baseline_scorers, load_official_gate_scorer
+from .baselines import default_baseline_scorers, load_official_gate_scorer, reachml_aggregate
 from .calibration import brier_score, expected_calibration_error, make_calibrator
 from .checkpointing import CheckpointKey, CheckpointStore
 from .config import Config
@@ -43,12 +43,8 @@ from .reporting import generate_reports
 from .safety import prepare_fresh_output_root, assert_resume_output_root
 from .protocol import validate_protocol_budget
 from .splits import stratified_five_way_split
-from .statistics import (
-    aggregate_dataset_blocks,
-    holm_adjust,
-    minimum_attainable_one_sided_p,
-    paired_dataset_test,
-)
+from .statistics import minimum_attainable_one_sided_p
+from .inference import compute_run_statistics
 
 EVIDENCE_NAMES = EvidenceVector.names()
 
@@ -61,8 +57,8 @@ OUTPUT_COLUMNS: dict[str, list[str]] = {
     "gate_decisions.csv": ["dataset","domain_family","oracle_kind","analysis_scope","model","seed","alpha","generator","instance_id","method","release","actionable","certificate_scope"],
     "risk_coverage.csv": ["dataset","domain_family","oracle_kind","analysis_scope","model","seed","alpha","generator","method","coverage","risk"],
     "baseline_results.csv": ["dataset","domain_family","oracle_kind","analysis_scope","model","seed","alpha","generator","method","narr","coverage","useful_coverage","aurc","failure_reduction","certified_upper_bound","threshold","gate_cal_n","gate_cal_accepted","has_release_region","test_risk_violation"],
-    "ablation_results.csv": ["dataset","domain_family","model","seed","alpha","generator","ablation","narr","coverage","useful_coverage","certified_upper_bound"],
-    "cross_generator_results.csv": ["dataset","domain_family","model","seed","held_out_generator","alpha","risk","coverage","useful_coverage","upper_bound","threshold","transfer_mode"],
+    "ablation_results.csv": ["dataset","domain_family","model","seed","alpha","generator","ablation","narr","coverage","useful_coverage","certified_upper_bound","aurc","threshold","gate_cal_accepted"],
+    "cross_generator_results.csv": ["dataset","domain_family","model","seed","held_out_generator","alpha","risk","coverage","useful_coverage","upper_bound","threshold","transfer_mode","narr","threshold_family_size","gate_cal_n","gate_cal_accepted"],
     "runtime_metrics.csv": ["dataset","domain_family","model","seed","seconds","backend","device","runtime_scope","cuda_eligible","active_provider","last_fallback_reason","fallback_count","fallback_reasons"],
     "certification_results.csv": ["dataset","domain_family","oracle_kind","model","seed","generator","method","alpha","delta","threshold_candidate","accepted","total","failures","empirical_risk","upper_risk_bound","gate_cal_coverage","certified","selected","certification_unit","confidence_scope","threshold_source"],
     "shift_results.csv": ["dataset","domain_family","model","seed","alpha","generator","method","shift_magnitude","narr","coverage","useful_coverage","certificate_transfer","id_certificate_upper_bound"],
@@ -70,7 +66,57 @@ OUTPUT_COLUMNS: dict[str, list[str]] = {
     "published_baseline_status.csv": ["name","role","publication","implementation_kind","adaptation","exact_external_code"],
     "protocol_power.csv": ["primary_blocks","minimum_attainable_one_sided_p","adequate_for_0_05","primary_domains"],
     "statistical_tests.csv": ["analysis_scope","analysis_role","alpha","metric","comparison","n_blocks","n_nonzero","mean_delta","median_delta","statistic","p_value","wins","losses","ties","p_value_holm"],
+    # v0.4.0 (revision) artifacts.
+    "candidate_scores.csv": ["dataset","domain_family","oracle_kind","model","seed","split","generator","instance_id","saa_raw","saa"],
+    "reachml_responsiveness.csv": ["dataset","domain_family","oracle_kind","model","seed","split","generator","instance_id","n_changed","responsiveness","action_mask","abs_action_delta"],
+    "gatecal_scaling_results.csv": ["dataset","domain_family","oracle_kind","analysis_scope","model","seed","alpha","generator","method","gate_cal_cap","gate_cal_n","gate_cal_accepted","threshold","certified_upper_bound","coverage","useful_coverage","narr","threshold_family_size"],
+    "statistical_tests_posthoc.csv": ["analysis_scope","analysis_role","family","family_size","alpha","metric","comparison","n_blocks","n_nonzero","mean_delta","median_delta","statistic","p_value","wins","losses","ties","p_value_holm"],
 }
+
+PACKAGE_VERSION = "0.4.0"
+SCORE_SPLITS = ("assurance_train", "risk_cal", "gate_cal", "test")
+# Signal index sets (EvidenceVector order: IF, CC, PL, NE, CA, IR).
+_SIG = {"IF": 0, "CC": 1, "PL": 2, "NE": 3, "CA": 4, "IR": 5}
+
+
+def _ablation_variants() -> list[tuple[str, np.ndarray]]:
+    """v0.3.4 leave-one-out ablations plus v0.4.0 joint/overlap ablations (R1.7, R3.M4)."""
+    all_idx = list(range(len(EVIDENCE_NAMES)))
+    variants: list[tuple[str, np.ndarray]] = [("SAA_full", np.arange(len(EVIDENCE_NAMES)))]
+    variants += [(f"no_{name}", np.asarray([i for i in all_idx if i != j], dtype=int)) for j, name in enumerate(EVIDENCE_NAMES)]
+    def keep(*names):
+        return np.asarray(sorted(_SIG[n] for n in names), dtype=int)
+    def drop(*names):
+        removed = {_SIG[n] for n in names}
+        return np.asarray([i for i in all_idx if i not in removed], dtype=int)
+    variants += [
+        ("only_CC_PL_NE", keep("CC", "PL", "NE")),   # == without {IF, CA, IR}
+        ("only_IF_CA_IR", keep("IF", "CA", "IR")),
+        ("no_IF_CA", drop("IF", "CA")),
+        ("no_IF_IR", drop("IF", "IR")),
+        ("no_CA_IR", drop("CA", "IR")),
+    ]
+    variants += [(f"only_{name}", np.asarray([j], dtype=int)) for j, name in enumerate(EVIDENCE_NAMES)]
+    return variants
+
+
+def rule_if_ca_ir_score(evidence: np.ndarray, *, ir_threshold: float = 0.80) -> np.ndarray:
+    """Deterministic overlap rule IF=1 and CA>=exp(-1) and IR>=0.80 (0 = release, 1 = withhold)."""
+    E = np.asarray(evidence, dtype=float)
+    if E.ndim != 2 or (E.size and E.shape[1] != len(EVIDENCE_NAMES)):
+        raise ValueError("evidence must have shape (n, 6)")
+    if E.shape[0] == 0:
+        return np.empty(0, dtype=float)
+    ok = (E[:, _SIG["IF"]] >= 1.0 - 1e-12) & (E[:, _SIG["CA"]] >= math.exp(-1.0) - 1e-12) & (E[:, _SIG["IR"]] >= ir_threshold - 1e-12)
+    return np.where(ok, 0.0, 1.0)
+
+
+def signals_mean_score(evidence: np.ndarray) -> np.ndarray:
+    """Unsupervised signal aggregate 1 - mean(6 signals) (lower is safer; R3.M1 stage a)."""
+    E = np.asarray(evidence, dtype=float)
+    if E.shape[0] == 0:
+        return np.empty(0, dtype=float)
+    return 1.0 - np.mean(E, axis=1)
 
 
 def _frame_from_records(filename: str, records: list[dict[str, Any]]) -> pd.DataFrame:
@@ -197,6 +243,16 @@ def _resume_append_and_checkpoint(
         if frame.empty:
             continue
         path = store.csv / filename
+        if path.exists() and path.stat().st_size > 0:
+            # Appending must follow the existing header exactly; otherwise a
+            # different dict insertion order would silently misalign columns.
+            with path.open("r", encoding="utf-8", newline="") as handle:
+                header = next(csv.reader(handle), [])
+            if header:
+                extra = [c for c in frame.columns if c not in header]
+                if extra:
+                    raise RuntimeError(f"Cannot append to {path}: new columns {extra} are absent from the existing header")
+                frame = frame.reindex(columns=header)
         frames[filename] = frame
         targets[filename] = {"existed": path.exists(), "size": int(path.stat().st_size) if path.exists() else 0}
     journal = _resume_transaction_path(store)
@@ -268,8 +324,9 @@ def _generator_factory(exp: dict[str, Any], domain):
 def _candidate_bundle(
     *, split_name: str, indices: np.ndarray, X: np.ndarray, model, generators, domain,
     plausibility, seed: int, oracle_samples: int, oracle_success_threshold: float,
-    robustness_samples: int, max_instances: int | None,
+    robustness_samples: int, max_instances: int | None, timers: dict[str, float] | None = None,
 ):
+    timers = timers if timers is not None else {}
     by_generator: dict[str, dict[str, Any]] = {}
     predicted = model.predict(X[np.asarray(indices, dtype=int)]) if len(indices) else np.empty(0, dtype=int)
     selected = [int(i) for i, pred in zip(indices, predicted) if int(pred) == 0]
@@ -283,18 +340,25 @@ def _candidate_bundle(
         candidates, evidence_rows, actionable, outcomes = [], [], [], []
         for index in selected:
             instance_id = f"{split_name}:{index}"
+            t0 = time.perf_counter()
             candidate = generator.generate(
                 X[index], model=model, context=domain.context, target_class=1,
                 rng=numpy_rng(seed, split_name, generator.name, index, "generator"),
                 instance_id=instance_id,
             )
+            t1 = time.perf_counter()
             outcome = oracle.evaluate(candidate, numpy_rng(seed, split_name, generator.name, index, "oracle"))
+            t2 = time.perf_counter()
             evidence = build_evidence(
                 candidate, model=model, context=domain.context, scm=domain.scm,
                 plausibility=plausibility,
                 rng=numpy_rng(seed, split_name, generator.name, index, "evidence"),
                 robustness_samples=robustness_samples,
             )
+            t3 = time.perf_counter()
+            timers["seconds_generation"] = timers.get("seconds_generation", 0.0) + (t1 - t0)
+            timers["seconds_oracle"] = timers.get("seconds_oracle", 0.0) + (t2 - t1)
+            timers["seconds_evidence"] = timers.get("seconds_evidence", 0.0) + (t3 - t2)
             candidates.append(candidate); evidence_rows.append(evidence.as_array())
             actionable.append(outcome.actionable); outcomes.append(outcome)
         by_generator[generator.name] = {
@@ -345,6 +409,123 @@ def _generator_certificate(*, generator_name: str, split_bundles, risk_model, ca
     failure = (~content["actionable"]).astype(int)
     cert = certify_thresholds(scores, failure, thresholds, alpha=alpha, delta=delta, min_accept=min_accept)
     return cert, scores
+
+
+def _certify_scores(rc_score, gc_score, gc_failure, *, alpha, delta, min_accept, threshold_points):
+    """Generator-specific risk-cal threshold family + gate-cal certificate (same rule as SAA)."""
+    rc_score = np.asarray(rc_score, dtype=float)
+    thresholds = fixed_threshold_grid(rc_score, points=min(int(threshold_points), max(2, rc_score.size)))
+    cert = certify_thresholds(np.asarray(gc_score, dtype=float), np.asarray(gc_failure, dtype=int), thresholds, alpha=alpha, delta=delta, min_accept=min_accept)
+    return thresholds, cert
+
+
+def _revision_method_plan(*, comparator_names, has_reachml, reachml_aggregations, unsupervised, supervised):
+    """Names of the v0.4.0 derived unsupervised scores and supervised comparators.
+
+    Derived scores (lower is safer): ``reachml_agg_<agg>`` (R1.6; ``max`` is
+    the official comparator itself and is not duplicated), ``rule_if_ca_ir``
+    (R1.7 deterministic overlap rule) and ``signals_mean_unsupervised``
+    (R3.M1 signals-only stage).  Supervised comparators (R1.5, R3.M3) use the
+    SAA pipeline with the listed scores as covariates.
+    """
+    derived: list[str] = []
+    if unsupervised:
+        if has_reachml:
+            derived += [f"reachml_agg_{a}" for a in reachml_aggregations if a != "max"]
+        derived += ["rule_if_ca_ir", "signals_mean_unsupervised"]
+    specs: list[tuple[str, list[str]]] = []
+    if supervised and comparator_names:
+        specs += [(f"sup__{c}", [c]) for c in comparator_names]
+        specs += [(f"sup__{d}", [d]) for d in derived if d.startswith("reachml_agg_")]
+        specs.append(("sup__all_comparators", list(comparator_names)))
+        specs.append(("sup__saa_plus_all", ["__evidence__", *comparator_names]))
+    return derived, specs
+
+
+def _revision_scores(*, split_bundles, generator_names, baseline_score_cache, reachml_raw, derived_names,
+                     supervised_specs, comparator_names, seed, dataset, model_name, calibrator_name):
+    """Per-candidate scores for every revision method: {method: {generator: {split: scores}}}."""
+    out: dict[str, dict[str, dict[str, np.ndarray]]] = {}
+    for name in derived_names:
+        out[name] = {}
+        for g in generator_names:
+            out[name][g] = {}
+            for sp in SCORE_SPLITS:
+                content = split_bundles[sp][g]
+                cands = content["candidates"]
+                if name.startswith("reachml_agg_"):
+                    R = reachml_raw[g][sp]
+                    if len(cands) == 0:
+                        out[name][g][sp] = np.empty(0, dtype=float); continue
+                    mask = np.vstack([c.action_mask for c in cands])
+                    delta_abs = np.vstack([np.abs(c.action_delta) for c in cands])
+                    out[name][g][sp] = reachml_aggregate(R, mask, delta_abs, name[len("reachml_agg_"):])
+                elif name == "rule_if_ca_ir":
+                    out[name][g][sp] = rule_if_ca_ir_score(content["evidence"])
+                elif name == "signals_mean_unsupervised":
+                    out[name][g][sp] = signals_mean_score(content["evidence"])
+                else:
+                    raise ValueError(f"Unknown derived score {name}")
+
+    def features(spec_features, g, sp):
+        cols = []
+        n = len(split_bundles[sp][g]["actionable"])
+        for f in spec_features:
+            if f == "__evidence__":
+                cols.append(np.asarray(split_bundles[sp][g]["evidence"], dtype=float).reshape(n, -1))
+            elif f in comparator_names:
+                cols.append(np.asarray(baseline_score_cache[g][f][sp], dtype=float).reshape(n, 1))
+            else:
+                cols.append(np.asarray(out[f][g][sp], dtype=float).reshape(n, 1))
+        return np.hstack(cols) if cols else np.empty((n, 0))
+
+    for name, spec_features in supervised_specs:
+        X_tr = np.vstack([features(spec_features, g, "assurance_train") for g in generator_names])
+        y_tr = np.concatenate([split_bundles["assurance_train"][g]["actionable"] for g in generator_names])
+        X_rc = np.vstack([features(spec_features, g, "risk_cal") for g in generator_names])
+        y_rc = np.concatenate([split_bundles["risk_cal"][g]["actionable"] for g in generator_names])
+        if min(X_tr.shape[0], X_rc.shape[0]) == 0:
+            continue
+        sup_seed = derived_seed(seed, dataset, model_name, "supervised", name)
+        rm = ActionabilityRiskModel(seed=sup_seed).fit(X_tr, y_tr)
+        cal = make_calibrator(calibrator_name, seed=sup_seed).fit(rm.predict_failure_probability(X_rc), (~y_rc).astype(int))
+        out[name] = {}
+        for g in generator_names:
+            out[name][g] = {}
+            for sp in SCORE_SPLITS:
+                F = features(spec_features, g, sp)
+                out[name][g][sp] = cal.transform(rm.predict_failure_probability(F)) if F.shape[0] else np.empty(0, dtype=float)
+    return out
+
+
+def _persist_revision_records(*, dataset, domain, model_name, seed, split_bundles, generator_names, risk_model,
+                              calibrator, columns, baseline_score_cache, revision_scores, reachml_raw,
+                              score_rows, reachml_rows):
+    """Persist per-candidate scores of SAA, all comparators and revision methods (all splits)."""
+    for sp in SCORE_SPLITS:
+        for g in generator_names:
+            content = split_bundles[sp][g]
+            n = len(content["candidates"])
+            if n == 0:
+                continue
+            raw = risk_model.predict_failure_probability(content["evidence"][:, columns])
+            cal = calibrator.transform(raw)
+            per_method = {name: baseline_score_cache[g][name][sp] for name in baseline_score_cache[g]}
+            per_method.update({name: revision_scores[name][g][sp] for name in revision_scores})
+            R = reachml_raw.get(g, {}).get(sp)
+            for i, candidate in enumerate(content["candidates"]):
+                common = {"dataset": dataset, "domain_family": domain.domain_family, "oracle_kind": domain.oracle_kind,
+                          "model": model_name, "seed": seed, "split": sp, "generator": g, "instance_id": candidate.instance_id}
+                row = {**common, "saa_raw": float(raw[i]), "saa": float(cal[i])}
+                for name, values in per_method.items():
+                    row[name] = float(values[i])
+                score_rows.append(row)
+                if R is not None:
+                    mask = candidate.action_mask
+                    reachml_rows.append({**common, "n_changed": int(mask.sum()),
+                                         "responsiveness": json.dumps([float(v) for v in R[i]]),
+                                         "action_mask": json.dumps([int(v) for v in mask]),
+                                         "abs_action_delta": json.dumps([float(abs(v)) for v in candidate.action_delta])})
 
 
 def _cert_rows(base: dict[str, Any], method: str, cert: GateCertificate) -> list[dict[str, Any]]:
@@ -501,6 +682,7 @@ def _purge_resume_alpha_rows(store: ArtifactStore, *, dataset: str, model: str, 
         "risk_predictions.csv", "gate_decisions.csv", "risk_coverage.csv",
         "baseline_results.csv", "ablation_results.csv", "cross_generator_results.csv",
         "certification_results.csv", "shift_results.csv", "subgroup_results.csv",
+        "gatecal_scaling_results.csv",
     )
     for filename in alpha_files:
         path = store.csv / filename
@@ -574,8 +756,18 @@ def _purge_resume_runtime_row(store: ArtifactStore, *, dataset: str, model: str,
         temporary.unlink(missing_ok=True)
 
 
-def run_experiment(config: Config, *, resume: bool = False, hard_exit: bool = False) -> dict[str, Any]:
+def run_experiment(config: Config, *, resume: bool = False, hard_exit: bool = False, shard: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Run the protocol.
+
+    ``shard`` optionally restricts execution to subsets of ``domains``,
+    ``models`` and ``seeds`` *without* changing the scientific configuration or
+    its fingerprint.  Shards write to separate output roots and are combined by
+    :func:`saa_xai.merge.merge_shards`, which recomputes statistics and reports
+    over the union.  Every block is computed exactly as in an unsharded run
+    because all randomness is derived from (seed, dataset, model, ...) keys.
+    """
     exp = config.experiment
+    shard = dict(shard or {})
     fingerprint=config.scientific_fingerprint
     output_root=config.output_root
     # Fail all publication/runtime preflight checks before touching an output tree.
@@ -618,6 +810,7 @@ def run_experiment(config: Config, *, resume: bool = False, hard_exit: bool = Fa
         "ablation_results.csv", "cross_generator_results.csv", "runtime_metrics.csv",
         "certification_results.csv", "shift_results.csv", "subgroup_results.csv",
         "published_baseline_status.csv", "protocol_power.csv",
+        "candidate_scores.csv", "reachml_responsiveness.csv", "gatecal_scaling_results.csv",
     ]
     # Resume never materializes the multi-GB historical CSVs into Python objects.
     # Existing files remain authoritative and new rows are appended through a
@@ -630,18 +823,30 @@ def run_experiment(config: Config, *, resume: bool = False, hard_exit: bool = Fa
         if recovery is not None:
             log(logger, "RESUME_RECOVERY", recovery)
 
-    def flush():
-        # Fresh runs retain the original atomic whole-file persistence path.
-        # Resume uses _resume_append_and_checkpoint instead.
-        for filename in filenames:
-            frame = _frame_from_records(filename, rows[filename])
-            if not frame.empty:
-                frame = frame.drop_duplicates()
-            store.write_frame(filename, frame)
+    # v0.4.0: fresh runs use the same crash-recoverable append journal as
+    # resume.  v0.3.4 rewrote every CSV from an ever-growing in-memory list at
+    # each alpha, which is quadratic in I/O and holds all rows in memory.
 
     domains = list(exp.get("domains", ["credit_scm"]))
     model_names = list(exp.get("models", ["logistic"]))
     seeds = [int(s) for s in exp["seeds"]]
+    all_domains = list(domains)
+    if shard.get("domains"):
+        unknown = sorted(set(map(str, shard["domains"])) - set(domains))
+        if unknown:
+            raise ValueError(f"Shard domains not in configuration: {unknown}")
+        domains = [d for d in domains if d in set(map(str, shard["domains"]))]
+    if shard.get("models"):
+        unknown = sorted(set(map(str, shard["models"])) - set(model_names))
+        if unknown:
+            raise ValueError(f"Shard models not in configuration: {unknown}")
+        model_names = [m for m in model_names if m in set(map(str, shard["models"]))]
+    if shard.get("seeds"):
+        wanted_seeds = {int(x) for x in shard["seeds"]}
+        unknown = sorted(wanted_seeds - set(seeds))
+        if unknown:
+            raise ValueError(f"Shard seeds not in configuration: {unknown}")
+        seeds = [s for s in seeds if s in wanted_seeds]
     alphas = [float(a) for a in exp["risk_budgets"]]
     primary_alpha = float(exp.get("primary_alpha", 0.05 if 0.05 in alphas else alphas[0]))
     primary_metric = str(exp.get("primary_metric", "coverage"))
@@ -656,7 +861,17 @@ def run_experiment(config: Config, *, resume: bool = False, hard_exit: bool = Fa
     threshold_points = int(exp.get("threshold_grid_points", 5))
     max_instances = exp.get("max_recourse_instances_per_split")
     shift_magnitudes = [float(x) for x in exp.get("shift_magnitudes", [])]
-    primary_domains = [d for d in exp.get("primary_inference_domains", primary_inference_domains()) if d in domains]
+    # v0.4.0 (I2): shifted candidates are labelled with the same Monte Carlo
+    # budget as the in-distribution oracle/evidence unless explicitly overridden.
+    shift_oracle_samples = int(exp.get("shift_oracle_samples", oracle_samples))
+    shift_robustness_samples = int(exp.get("shift_robustness_samples", robustness_samples))
+    split_caps = {str(k): int(v) for k, v in dict(exp.get("split_instance_caps", {}) or {}).items()}
+    gate_cal_extra_samples = int(exp.get("gate_cal_extra_samples", 0) or 0)
+    gate_cal_size_grid = sorted({int(v) for v in (exp.get("gate_cal_size_grid") or [])})
+    supervised_baselines = bool(exp.get("supervised_baselines", True))
+    reachml_aggregations = [str(a) for a in exp.get("reachml_aggregations", ["mean", "min", "wmean", "noisyor", "product"])]
+    revision_unsupervised = bool(exp.get("revision_unsupervised_scores", True))
+    primary_domains = [d for d in exp.get("primary_inference_domains", primary_inference_domains()) if d in all_domains]
     if config.profile == "full" and len(primary_domains) < 6:
         raise ValueError("FULL protocol requires at least six independent primary synthetic-SCM domains")
     if not resume or not (store.csv / "protocol_power.csv").exists():
@@ -751,11 +966,23 @@ def run_experiment(config: Config, *, resume: bool = False, hard_exit: bool = Fa
                 else:
                     block_has_historical_alpha = False
                 block_start = time.time()
+                stage_timers: dict[str, float] = {}
                 log(logger, "BLOCK_START", f"dataset={dataset} model={model_name} seed={seed}")
                 X, y = domain.sample(n_samples, numpy_rng(seed, dataset, "data"))
                 log(logger, "DATA", f"dataset={dataset} model={model_name} seed={seed} rows={len(X)} features={X.shape[1] if X.ndim == 2 else 0} positives={int(np.sum(y))} negatives={int(len(y)-np.sum(y))}")
                 split = stratified_five_way_split(y, proportions, seed=derived_seed(seed, dataset, "split"))
                 log(logger, "SPLIT", f"dataset={dataset} model={model_name} seed={seed} sizes=" + json.dumps({k:int(len(v)) for k,v in split.as_dict().items()}, sort_keys=True))
+                split_indices = split.as_dict()
+                if gate_cal_extra_samples > 0 and getattr(domain, "domain_family", "") == "synthetic_scm":
+                    # Exploratory gate-cal scaling (R3.M2): extra i.i.d. factual
+                    # rows from the same SCM are appended *after* the original
+                    # gate-cal rows, so smaller caps are exact nested prefixes and
+                    # every other split (and the predictor) is unchanged.
+                    X_extra, y_extra = domain.sample(gate_cal_extra_samples, numpy_rng(seed, dataset, "gate_cal_extra"))
+                    base_rows = X.shape[0]
+                    X = np.vstack([X, X_extra]); y = np.concatenate([y, y_extra])
+                    split_indices["gate_cal"] = np.concatenate([split_indices["gate_cal"], np.arange(base_rows, base_rows + X_extra.shape[0])])
+                    log(logger, "GATE_CAL_EXTRA", f"dataset={dataset} model={model_name} seed={seed} extra_rows={X_extra.shape[0]} gate_cal_pool={len(split_indices['gate_cal'])}")
                 # Real-data structural proxies and action bounds are fitted only on
                 # predictor-train; synthetic known-SCM domains are unchanged.
                 if hasattr(domain, "for_reference_data"):
@@ -773,14 +1000,14 @@ def run_experiment(config: Config, *, resume: bool = False, hard_exit: bool = Fa
                     scorer.fit(X[split.predictor_train], y[split.predictor_train], model, domain.context)
                 log(logger, "BASELINES_FIT", f"dataset={dataset} model={model_name} seed={seed} names=" + ",".join(scorer.name for scorer in baseline_scorers))
                 split_bundles = {}
-                for split_name, indices in split.as_dict().items():
+                for split_name, indices in split_indices.items():
                     if split_name == "predictor_train":
                         continue
                     split_bundles[split_name] = _candidate_bundle(
                         split_name=split_name, indices=indices, X=X, model=model, generators=generators,
                         domain=domain, plausibility=plausibility, seed=seed, oracle_samples=oracle_samples,
                         oracle_success_threshold=oracle_threshold, robustness_samples=robustness_samples,
-                        max_instances=max_instances,
+                        max_instances=split_caps.get(split_name, max_instances), timers=stage_timers,
                     )
                     log(logger, "CANDIDATES", f"dataset={dataset} model={model_name} seed={seed} split={split_name} counts=" + json.dumps({g:int(len(v['candidates'])) for g,v in split_bundles[split_name].items()}, sort_keys=True))
                 generator_names = [g.name for g in generators]
@@ -790,9 +1017,7 @@ def run_experiment(config: Config, *, resume: bool = False, hard_exit: bool = Fa
                 # rows had been atomically written. If at least one alpha already
                 # exists, those base rows are historical data and must not be
                 # appended again during repair of a partially completed block.
-                if resume and block_has_historical_alpha:
-                    for base_filename in ("candidate_recourses.csv", "actionability_evidence.csv", "actionability_labels.csv"):
-                        rows[base_filename].clear()
+                block_level_files = ("candidate_recourses.csv", "actionability_evidence.csv", "actionability_labels.csv", "candidate_scores.csv", "reachml_responsiveness.csv")
                 evidence_nested = {s: {g: split_bundles[s][g]["evidence"] for g in generator_names} for s in split_bundles}
                 actionable_nested = {s: {g: split_bundles[s][g]["actionable"] for g in generator_names} for s in split_bundles}
                 subgroup_median = float(np.median(X[split.predictor_train, 0]))
@@ -801,10 +1026,12 @@ def run_experiment(config: Config, *, resume: bool = False, hard_exit: bool = Fa
                 # of the requested deployment risk budget. Fit/calibrate it once
                 # per dataset-model-seed block; alpha changes only the certified
                 # selective-release policy downstream.
+                t_fit = time.perf_counter()
                 risk_model, calibrator, columns, calibration_metrics = _fit_risk_and_calibrator(
                     split_bundles, seed=derived_seed(seed, dataset, model_name, "risk"),
                     calibrator_name=calibrator_name,
                 )
+                stage_timers["seconds_risk_fit"] = time.perf_counter() - t_fit
                 log(logger, "ASSURANCE_FIT", f"dataset={dataset} model={model_name} seed={seed} calibrator={calibrator_name} evidence_columns={len(columns)} brier={calibration_metrics['risk_cal_brier']:.8g} ece={calibration_metrics['risk_cal_ece']:.8g}")
 
                 # Alpha-independent scientific objects are computed once per
@@ -812,8 +1039,7 @@ def run_experiment(config: Config, *, resume: bool = False, hard_exit: bool = Fa
                 # a semantic guard: changing the deployment risk budget must not
                 # regenerate candidates, refit evidence models, or resample a
                 # published baseline score.
-                variants: list[tuple[str, np.ndarray]] = [("SAA_full", np.arange(len(EVIDENCE_NAMES)))]
-                variants += [(f"no_{name}", np.asarray([i for i in range(len(EVIDENCE_NAMES)) if i != j], dtype=int)) for j, name in enumerate(EVIDENCE_NAMES)]
+                variants = _ablation_variants()
                 ablation_models: dict[str, tuple[Any, Any, np.ndarray]] = {}
                 for variant, keep in variants:
                     rm, cal, cols, _ = _fit_risk_and_calibrator(
@@ -825,18 +1051,61 @@ def run_experiment(config: Config, *, resume: bool = False, hard_exit: bool = Fa
                     ablation_models[variant] = (rm, cal, cols)
                 log(logger, "ABLATIONS_READY", f"dataset={dataset} model={model_name} seed={seed} variants={len(ablation_models)}")
 
+                t_base = time.perf_counter()
                 baseline_score_cache: dict[str, dict[str, dict[str, np.ndarray]]] = {g: {} for g in generator_names}
+                reachml_raw: dict[str, dict[str, np.ndarray]] = {g: {} for g in generator_names}
                 for generator_name in generator_names:
                     for scorer in baseline_scorers:
                         split_scores: dict[str, np.ndarray] = {}
-                        for split_name in ("risk_cal", "gate_cal", "test"):
+                        # assurance_train is scored last (v0.4.0, needed by the
+                        # supervised comparators); every split has its own RNG
+                        # stream, so the v0.3.4 risk_cal/gate_cal/test scores
+                        # are reproduced exactly.
+                        for split_name in ("risk_cal", "gate_cal", "test", "assurance_train"):
                             candidates = split_bundles[split_name][generator_name]["candidates"]
-                            split_scores[split_name] = scorer.score(
-                                candidates, model=model, context=domain.context,
-                                rng=numpy_rng(seed, dataset, model_name, generator_name, scorer.name, split_name),
-                            )
+                            score_rng = numpy_rng(seed, dataset, model_name, generator_name, scorer.name, split_name)
+                            if hasattr(scorer, "score_with_details"):
+                                split_scores[split_name], raw = scorer.score_with_details(
+                                    candidates, model=model, context=domain.context, rng=score_rng,
+                                )
+                                reachml_raw[generator_name][split_name] = raw
+                            else:
+                                split_scores[split_name] = scorer.score(
+                                    candidates, model=model, context=domain.context, rng=score_rng,
+                                )
                         baseline_score_cache[generator_name][scorer.name] = split_scores
+                stage_timers["seconds_baselines"] = time.perf_counter() - t_base
+                t_rev = time.perf_counter()
                 log(logger, "BASELINE_SCORES_READY", f"dataset={dataset} model={model_name} seed={seed} generator_count={len(generator_names)} baseline_count={len(baseline_scorers)}")
+
+                # v0.4.0 revision comparators (R1.5, R1.6, R1.7, R3.M1, R3.M3).
+                comparator_names = [scorer.name for scorer in baseline_scorers]
+                derived_names, supervised_specs = _revision_method_plan(
+                    comparator_names=comparator_names, has_reachml=any(reachml_raw[g] for g in generator_names),
+                    reachml_aggregations=reachml_aggregations, unsupervised=revision_unsupervised,
+                    supervised=supervised_baselines,
+                )
+                revision_scores = _revision_scores(
+                    split_bundles=split_bundles, generator_names=generator_names,
+                    baseline_score_cache=baseline_score_cache, reachml_raw=reachml_raw,
+                    derived_names=derived_names, supervised_specs=supervised_specs,
+                    comparator_names=comparator_names, seed=seed, dataset=dataset, model_name=model_name,
+                    calibrator_name=calibrator_name,
+                )
+                _persist_revision_records(
+                    dataset=dataset, domain=domain, model_name=model_name, seed=seed,
+                    split_bundles=split_bundles, generator_names=generator_names,
+                    risk_model=risk_model, calibrator=calibrator, columns=columns,
+                    baseline_score_cache=baseline_score_cache, revision_scores=revision_scores,
+                    reachml_raw=reachml_raw, score_rows=rows["candidate_scores.csv"],
+                    reachml_rows=rows["reachml_responsiveness.csv"],
+                )
+                if resume and block_has_historical_alpha:
+                    for base_filename in block_level_files:
+                        rows[base_filename].clear()
+                stage_timers["seconds_revision_methods"] = time.perf_counter() - t_rev
+                t_shift = time.perf_counter()
+                log(logger, "REVISION_SCORES_READY", f"dataset={dataset} model={model_name} seed={seed} derived={len(derived_names)} supervised={len(supervised_specs)}")
 
                 shifted_bundles: dict[float, dict[str, dict[str, Any]]] = {}
                 shifted_baseline_scores: dict[float, dict[str, dict[str, np.ndarray]]] = {}
@@ -853,9 +1122,9 @@ def run_experiment(config: Config, *, resume: bool = False, hard_exit: bool = Fa
                         split_name=f"shift_{magnitude:g}", indices=np.arange(Xs.shape[0]), X=Xs,
                         model=model, generators=generators, domain=domain, plausibility=plausibility,
                         seed=derived_seed(seed, magnitude, "shift"),
-                        oracle_samples=max(20, oracle_samples // 2),
+                        oracle_samples=shift_oracle_samples,
                         oracle_success_threshold=oracle_threshold,
-                        robustness_samples=max(10, robustness_samples // 2),
+                        robustness_samples=shift_robustness_samples,
                         max_instances=max_instances,
                     )
                     shifted_bundles[magnitude] = shifted
@@ -869,6 +1138,7 @@ def run_experiment(config: Config, *, resume: bool = False, hard_exit: bool = Fa
                             )
                     log(logger, "SHIFT_READY", f"dataset={dataset} model={model_name} seed={seed} magnitude={magnitude} counts=" + json.dumps({g:int(len(v['candidates'])) for g,v in shifted.items()}, sort_keys=True))
 
+                stage_timers["seconds_shift"] = time.perf_counter() - t_shift
                 for alpha in alphas:
                     log(logger, "ALPHA_START", f"dataset={dataset} model={model_name} seed={seed} alpha={alpha}")
                     key = CheckpointKey(dataset, model_name, seed, "saa", alpha)
@@ -945,6 +1215,36 @@ def run_experiment(config: Config, *, resume: bool = False, hard_exit: bool = Fa
                             for i, candidate in enumerate(content["candidates"]):
                                 rows["gate_decisions.csv"].append({**common, "instance_id": candidate.instance_id, "method": scorer.name, "release": bool(release_b[i]), "actionable": bool(y_test[i]), "certificate_scope": "generator_specific_gate_cal"})
 
+                        # v0.4.0 revision comparators: derived unsupervised scores
+                        # (ReachML aggregations, overlap rule, signal mean) and
+                        # supervised comparators, all certified by the identical
+                        # generator-specific risk-cal/gate-cal rule.
+                        gc_failure_g = (~split_bundles["gate_cal"][generator_name]["actionable"]).astype(int)
+                        for method_name, per_generator in revision_scores.items():
+                            sc = per_generator[generator_name]
+                            if sc["risk_cal"].size == 0:
+                                continue
+                            _thr_r, cert_r = _certify_scores(sc["risk_cal"], sc["gate_cal"], gc_failure_g, alpha=alpha, delta=delta, min_accept=min_accept, threshold_points=threshold_points)
+                            rows["certification_results.csv"].extend(_cert_rows(cert_base, method_name, cert_r))
+                            release_r = release_mask(sc["test"], cert_r)
+                            rows["baseline_results.csv"].append(_method_row(common, method_name, y_test, sc["test"], release_r, cert_r, alpha))
+
+                        if gate_cal_size_grid:
+                            saa_scores_g = {sp: calibrator.transform(risk_model.predict_failure_probability(split_bundles[sp][generator_name]["evidence"][:, columns])) if len(split_bundles[sp][generator_name]["actionable"]) else np.empty(0) for sp in ("risk_cal", "gate_cal", "test")}
+                            scaling_methods: dict[str, dict[str, np.ndarray]] = {"SAA": saa_scores_g}
+                            for scorer in baseline_scorers:
+                                scaling_methods[scorer.name] = baseline_score_cache[generator_name][scorer.name]
+                            for method_name, per_generator in revision_scores.items():
+                                scaling_methods[method_name] = per_generator[generator_name]
+                            for method_name, sc in scaling_methods.items():
+                                if sc["risk_cal"].size == 0:
+                                    continue
+                                for cap in gate_cal_size_grid:
+                                    n_gc = min(int(cap), int(sc["gate_cal"].size))
+                                    _thr_s, cert_s = _certify_scores(sc["risk_cal"], sc["gate_cal"][:n_gc], gc_failure_g[:n_gc], alpha=alpha, delta=delta, min_accept=min_accept, threshold_points=threshold_points)
+                                    met_s = selective_metrics(y_test, release_mask(sc["test"], cert_s))
+                                    rows["gatecal_scaling_results.csv"].append({**common, "method": method_name, "gate_cal_cap": int(cap), "gate_cal_n": n_gc, "gate_cal_accepted": cert_s.accepted, "threshold": cert_s.threshold if cert_s.threshold is not None else float("nan"), "certified_upper_bound": cert_s.upper_risk_bound, "coverage": met_s.actionability_coverage, "useful_coverage": met_s.useful_recourse_coverage, "narr": met_s.non_actionable_recommendation_rate, "threshold_family_size": len(cert_s.certificates)})
+
                     # Full and leave-one-evidence-out ablations use risk models
                     # fitted once before the alpha loop.  Only certification varies
                     # with alpha.
@@ -953,10 +1253,10 @@ def run_experiment(config: Config, *, resume: bool = False, hard_exit: bool = Fa
                         for generator_name in generator_names:
                             cert_a, _ = _generator_certificate(generator_name=generator_name, split_bundles=split_bundles, risk_model=rm, calibrator=cal, columns=cols, alpha=alpha, delta=delta, min_accept=min_accept)
                             test = split_bundles["test"][generator_name]; score = cal.transform(rm.predict_failure_probability(test["evidence"][:, cols])); rel = release_mask(score, cert_a); metric = selective_metrics(test["actionable"], rel)
-                            rows["ablation_results.csv"].append({"dataset": dataset, "domain_family": domain.domain_family, "model": model_name, "seed": seed, "alpha": alpha, "generator": generator_name, "ablation": variant, "narr": metric.non_actionable_recommendation_rate, "coverage": metric.actionability_coverage, "useful_coverage": metric.useful_recourse_coverage, "certified_upper_bound": cert_a.upper_risk_bound})
+                            rows["ablation_results.csv"].append({"dataset": dataset, "domain_family": domain.domain_family, "model": model_name, "seed": seed, "alpha": alpha, "generator": generator_name, "ablation": variant, "narr": metric.non_actionable_recommendation_rate, "coverage": metric.actionability_coverage, "useful_coverage": metric.useful_recourse_coverage, "certified_upper_bound": cert_a.upper_risk_bound, "aurc": actionability_aurc(score, test["actionable"]) if len(score) else float("nan"), "threshold": cert_a.threshold if cert_a.threshold is not None else float("nan"), "gate_cal_accepted": cert_a.accepted})
 
                     if bool(exp.get("cross_generator", True)) and len(generator_names) >= 2:
-                        for result in leave_one_generator_out(evidence=evidence_nested, actionable=actionable_nested, alpha=alpha, delta=delta, seed=derived_seed(seed, dataset, model_name, "cross_generator"), calibrator_name=calibrator_name, min_accept=min_accept):
+                        for result in leave_one_generator_out(evidence=evidence_nested, actionable=actionable_nested, alpha=alpha, delta=delta, seed=derived_seed(seed, dataset, model_name, "cross_generator"), calibrator_name=calibrator_name, min_accept=min_accept, threshold_points=threshold_points):
                             rows["cross_generator_results.csv"].append({"dataset": dataset, "domain_family": domain.domain_family, "model": model_name, "seed": seed, **asdict(result)})
 
                     # Shift candidates and baseline scores are generated once
@@ -982,85 +1282,62 @@ def run_experiment(config: Config, *, resume: bool = False, hard_exit: bool = Fa
                                 rows["shift_results.csv"].append({"dataset": dataset, "domain_family": domain.domain_family, "model": model_name, "seed": seed, "alpha": alpha, "generator": generator_name, "method": scorer.name, "shift_magnitude": magnitude, "narr": shifted_metrics.non_actionable_recommendation_rate, "coverage": shifted_metrics.actionability_coverage, "useful_coverage": shifted_metrics.useful_recourse_coverage, "certificate_transfer": "not_guaranteed_under_shift", "id_certificate_upper_bound": cert_shift.upper_risk_bound})
 
                     checkpoint_payload = {"certificates": {g: asdict(c) for g, c in selected_certs.items()}}
+                    _resume_append_and_checkpoint(
+                        store=store, checkpoint_store=checkpoint_store, rows=rows, filenames=filenames,
+                        key=key, checkpoint_payload=checkpoint_payload,
+                    )
                     if resume:
-                        _resume_append_and_checkpoint(
-                            store=store, checkpoint_store=checkpoint_store, rows=rows, filenames=filenames,
-                            key=key, checkpoint_payload=checkpoint_payload,
-                        )
                         _register_resume_alpha_in_index(
                             resume_artifact_index, dataset=dataset, model=model_name, seed=seed,
                             alpha=alpha, generators=generator_names,
                         )
-                    else:
-                        flush()
-                        checkpoint_store.mark_complete(key, checkpoint_payload)
                     log(logger, "ALPHA_DONE", f"dataset={dataset} model={model_name} seed={seed} alpha={alpha} checkpoint={key.slug()}")
                 block_seconds = time.time() - block_start
                 provider_manifest = model.provider_manifest()
-                rows["runtime_metrics.csv"].append({"dataset": dataset, "domain_family": domain.domain_family, "model": model_name, "seed": seed, "seconds": block_seconds, "backend": runtime.backend, "device": runtime.device_name, "runtime_scope": "hybrid_gpu_first", **provider_manifest})
-                if resume:
-                    _resume_append_and_checkpoint(
-                        store=store, checkpoint_store=checkpoint_store, rows=rows, filenames=filenames,
-                        key=block_key,
-                        checkpoint_payload={"alphas": [float(a) for a in alphas], "runtime_persisted": True},
-                    )
-                    runtime_blocks.add((dataset, model_name, int(seed)))
-                else:
-                    flush()
+                rows["runtime_metrics.csv"].append({"dataset": dataset, "domain_family": domain.domain_family, "model": model_name, "seed": seed, "seconds": block_seconds, "backend": runtime.backend, "device": runtime.device_name, "runtime_scope": "hybrid_gpu_first", **provider_manifest, **{k: float(v) for k, v in sorted(stage_timers.items())}})
+                _resume_append_and_checkpoint(
+                    store=store, checkpoint_store=checkpoint_store, rows=rows, filenames=filenames,
+                    key=block_key,
+                    checkpoint_payload={"alphas": [float(a) for a in alphas], "runtime_persisted": True},
+                )
+                runtime_blocks.add((dataset, model_name, int(seed)))
                 if int(provider_manifest.get("fallback_count", 0) or 0) > 0:
                     log(logger, "FALLBACK", f"dataset={dataset} model={model_name} seed={seed} count={provider_manifest.get('fallback_count')} last={provider_manifest.get('last_fallback_reason')} reasons={provider_manifest.get('fallback_reasons')}")
                 log(logger, "BLOCK_DONE", f"dataset={dataset} model={model_name} seed={seed} seconds={block_seconds:.3f} provider={provider_manifest.get('active_provider')} fallback_count={provider_manifest.get('fallback_count')}")
 
-    # Final de-duplication and persistence. Fresh runs retain the original
-    # in-memory writer. Resume has already appended each committed unit and must
-    # never rewrite historical multi-GB CSVs from an empty/partial memory view.
-    frames = {}
-    if resume:
-        if any(rows[filename] for filename in filenames):
-            raise RuntimeError("Resume finished with uncommitted in-memory rows")
-        baseline_path = store.csv / "baseline_results.csv"
-        try:
-            frames["baseline_results.csv"] = pd.read_csv(baseline_path) if baseline_path.exists() else _frame_from_records("baseline_results.csv", [])
-        except pd.errors.EmptyDataError:
-            frames["baseline_results.csv"] = _frame_from_records("baseline_results.csv", [])
-    else:
-        for filename in filenames:
-            frame = _frame_from_records(filename, rows[filename])
-            if not frame.empty:
-                frame = frame.drop_duplicates()
-            frames[filename] = frame; store.write_frame(filename, frame)
+    # All units were committed through the append journal (fresh and resume).
+    # Never rewrite historical multi-GB CSVs from memory; only materialise
+    # header-only files for result families that produced no rows.
+    if any(rows[filename] for filename in filenames):
+        # Rows emitted outside an alpha/block commit (e.g. provenance tables
+        # when no block was executed) are committed here.
+        _resume_append_and_checkpoint(
+            store=store, checkpoint_store=checkpoint_store, rows=rows, filenames=filenames,
+            key=CheckpointKey("__run__", "__final__", 0, "__final__", -1.0),
+            checkpoint_payload={"final_flush": True},
+        )
+    for filename in filenames:
+        path = store.csv / filename
+        if not path.exists() or path.stat().st_size == 0:
+            store.write_frame(filename, _frame_from_records(filename, []))
+    baseline_path = store.csv / "baseline_results.csv"
+    try:
+        baseline_frame = pd.read_csv(baseline_path) if baseline_path.exists() else _frame_from_records("baseline_results.csv", [])
+    except pd.errors.EmptyDataError:
+        baseline_frame = _frame_from_records("baseline_results.csv", [])
 
-    # Primary inferential tests use synthetic-SCM dataset blocks only. One
-    # comparator/metric/alpha triple is pre-specified as confirmatory; the rest
-    # are secondary sensitivity analyses with Holm control.
-    statistical_rows = []
-    baseline_frame = frames["baseline_results.csv"]
-    if not baseline_frame.empty:
-        primary = baseline_frame[(baseline_frame["analysis_scope"] == "primary")]
-        for alpha in sorted(primary["alpha"].dropna().unique()):
-            alpha_frame = primary[primary["alpha"] == alpha]
-            for metric, higher in [("coverage", True), ("useful_coverage", True), ("narr", False), ("aurc", False)]:
-                grouped = aggregate_dataset_blocks(alpha_frame, metric=metric)
-                formal_methods = sorted(m for m in set(grouped["method"]) - {"SAA", "no_gate"} if not str(m).endswith("_diagnostic"))
-                for method in formal_methods:
-                    try:
-                        result = paired_dataset_test(grouped, metric=metric, method_a="SAA", method_b=method, higher_is_better=higher)
-                    except ValueError:
-                        continue
-                    role = "confirmatory" if (np.isclose(alpha, primary_alpha) and metric == primary_metric and method == primary_comparator) else "secondary"
-                    statistical_rows.append({"analysis_scope": "primary_synthetic_scm", "analysis_role": role, "alpha": alpha, "metric": metric, "comparison": f"SAA_vs_{method}", **asdict(result)})
-        secondary_idx=[i for i,r in enumerate(statistical_rows) if r["analysis_role"]=="secondary"]
-        if secondary_idx:
-            adj=holm_adjust(np.asarray([statistical_rows[i]["p_value"] for i in secondary_idx],float))
-            for i,a in zip(secondary_idx,adj): statistical_rows[i]["p_value_holm"] = float(a)
-        for r in statistical_rows:
-            if r["analysis_role"]=="confirmatory": r["p_value_holm"] = r["p_value"]
-    statistical_frame = _frame_from_records("statistical_tests.csv", statistical_rows)
+    statistical_frame, posthoc_frame = compute_run_statistics(
+        baseline_frame, primary_alpha=primary_alpha, primary_metric=primary_metric,
+        primary_comparator=primary_comparator, original_methods=[scorer.name for scorer in baseline_scorers],
+    )
     store.write_frame("statistical_tests.csv", statistical_frame)
-    log(logger, "STATISTICS", f"rows={len(statistical_frame)}")
+    store.write_frame("statistical_tests_posthoc.csv", posthoc_frame)
+    log(logger, "STATISTICS", f"rows={len(statistical_frame)} posthoc_rows={len(posthoc_frame)}")
 
     manifest = {
-        "project": "Selective Actionability Assurance", "version": "0.3.4", "profile": config.profile,
+        "project": "Selective Actionability Assurance", "version": PACKAGE_VERSION, "profile": config.profile,
+        "shard": {k: list(v) for k, v in shard.items()} if shard else None,
+        "shift_oracle_samples": shift_oracle_samples, "shift_robustness_samples": shift_robustness_samples,
         "config": str(config.path), "scientific_fingerprint": fingerprint, "runtime": runtime.manifest(), "elapsed_seconds": time.time() - start,
         "scientific_separation": "No mathematical/scientific code reused from Dependable XAI v0.4.7; engineering lessons only.",
         "certification_unit": "original_instance_within_generator",
@@ -1069,10 +1346,10 @@ def run_experiment(config: Config, *, resume: bool = False, hard_exit: bool = Fa
         "primary_alpha": primary_alpha,
         "primary_metric": primary_metric,
         "primary_comparator": primary_comparator,
-        "real_distribution_stress_domains": [d for d in domains if d not in primary_domains],
+        "real_distribution_stress_domains": [d for d in all_domains if d not in primary_domains],
         "shift_guarantee": "ID certificate is evaluated under shift as stress evidence; no finite-sample transfer guarantee is claimed.",
         "runtime_scope": "GPU-first hybrid; GPU is used only by compatible computational providers and CPU fallback is explicit.",
-        "outputs": sorted(filenames) + ["statistical_tests.csv"],
+        "outputs": sorted(filenames) + ["statistical_tests.csv", "statistical_tests_posthoc.csv"],
     }
     store.write_manifest("run_manifest.json", manifest)
     log(logger, "REPORT_START", f"output_root={output_root}")
@@ -1081,6 +1358,9 @@ def run_experiment(config: Config, *, resume: bool = False, hard_exit: bool = Fa
     manifest["generated_reports"] = [str(path.relative_to(output_root)) for path in generated_reports]
     store.write_manifest("run_manifest.json", manifest)
     log(logger, "DONE", f"completed in {manifest['elapsed_seconds']:.2f}s")
+    if not hard_exit:
+        from .logging_utils import close_logger
+        close_logger(logger)
     if hard_exit:
         # CLI-only deterministic termination. All artifacts and reports are already
         # atomically persisted at this point. Avoid third-party native-object

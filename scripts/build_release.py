@@ -5,7 +5,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from release_common import source_tree_digest, seal_files
 
 ROOT=Path(__file__).resolve().parents[1]
-VERSION='0.3.4'
+VERSION='0.4.0'
 NAME=f'selective_actionability_assurance_cuda_native_v{VERSION.replace(".","")}'
 OUTDIR=Path('/mnt/data')
 ARCHIVE_EXCLUDE_DIRS={'.pytest_cache','__pycache__','results','build','dist','.git','.release-check-logs'}
