@@ -36,9 +36,27 @@ from saa_xai.revision.keys import check_formatted, collect_keys, write_values_te
 
 
 def contract_keys(path: Path) -> list[str]:
+    """Keys named in the contract.  The prose abbreviates families as ``\\Stem{A,B}{C,D}``
+    (expanded to every combination), ``\\Stem{...}`` (members listed elsewhere) and
+    ``\\Stem*`` (wildcard); the latter two name no key by themselves."""
+    from itertools import product
     text = Path(path).read_text(encoding="utf-8")
-    # "ResX" is the generic example used in the contract's prose, not a key.
-    return sorted(k for k in set(re.findall(r"\\(Res[A-Za-z]+)", text)) if k != "ResX")
+    keys = set()
+    for m in re.finditer(r"\\(Res[A-Za-z]+)((?:\{[^{}]*\}[A-Za-z]*)*)(\*?)", text):
+        stem, tail, star = m.group(1), m.group(2), m.group(3)
+        # "ResX" is the generic example used in the contract's prose, not a key.
+        if stem == "ResX" or star:
+            continue
+        tokens = re.findall(r"\{([^{}]*)\}|([A-Za-z]+)", tail)  # (brace group, literal) pairs
+        braces = [b for b, lit in tokens if not lit]
+        if any("..." in b or "…" in b for b in braces):
+            continue
+        if braces and all(re.fullmatch(r"[A-Za-z]+(,[A-Za-z]+)*", b) for b in braces):
+            options = [[lit] if lit else b.split(",") for b, lit in tokens]
+            keys.update(stem + "".join(c) for c in product(*options))
+        else:
+            keys.add(stem)
+    return sorted(keys)
 
 
 def build(analysis_dirs: list[Path], target: Path, *, contract: Path | None = None, allow_overleaf: bool = False) -> dict:

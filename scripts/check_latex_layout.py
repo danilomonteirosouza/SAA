@@ -83,6 +83,17 @@ def _run(cmd, cwd):
     return subprocess.run(cmd, cwd=str(cwd), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="latin-1").returncode
 
 
+def _rmtree(path: Path) -> None:
+    """rmtree that also removes read-only entries (copytree preserves the read-only
+    attribute of folders synced by OneDrive, and Windows refuses to delete them)."""
+    import stat
+
+    def _retry(func, p, _exc):
+        os.chmod(p, stat.S_IWRITE)
+        func(p)
+    shutil.rmtree(path, onerror=_retry)
+
+
 def check(paper: Path, build: Path, workdir: Path, pdflatex: str | None = None) -> dict:
     pdflatex = find_pdflatex(pdflatex)
     if not pdflatex:
@@ -92,7 +103,7 @@ def check(paper: Path, build: Path, workdir: Path, pdflatex: str | None = None) 
         raise SystemExit("--workdir must be outside the paper tree")
     copy = workdir / "paper_copy"
     if copy.exists():
-        shutil.rmtree(copy)
+        _rmtree(copy)
     shutil.copytree(paper, copy, ignore=shutil.ignore_patterns(".git", "*.aux", "*.log", "*.out", "*.toc"))
     (copy / "generated" / "tables").mkdir(parents=True, exist_ok=True)
     shutil.copyfile(build / "generated" / "values.tex", copy / "generated" / "values.tex")
