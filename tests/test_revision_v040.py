@@ -265,8 +265,23 @@ def test_values_tex_follows_contract_formats(smoke_run, tmp_path):
         fmt = exact.loc[key, "format"]
         if fmt == "text" or value == "n/a":
             continue
-        assert _re.fullmatch(FORMAT_PATTERNS[fmt], value), (key, value, fmt)
+        # negative signs are typeset as a minus in values.tex; values_exact.csv keeps the plain hyphen
+        assert value.replace("\\ensuremath{-}", "-") == exact.loc[key, "formatted"], (key, value)
+        assert _re.fullmatch(FORMAT_PATTERNS[fmt], value.replace("\\ensuremath{-}", "-")), (key, value, fmt)
     assert defs["ResMinGateAccept"] == "1"  # smoke config min_gate_accept=1 -> integer text
+
+
+def test_typeset_minus_only_changes_text_mode_number_signs():
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import build_paper_artifacts as bpa
+    src = ("% comment -1.5 stays\n"
+           "ICC & -0.0466 & -- \\\\\n"
+           "x & [-4.5, 4.5] & $z=-2.656$, $e^{-1}$ & 1--30 & well-1 & \\hspace{-3pt} & (-.5)\n")
+    out = bpa.typeset_minus(src)
+    assert out == ("% comment -1.5 stays\n"
+                   "ICC & \\ensuremath{-}0.0466 & -- \\\\\n"
+                   "x & [\\ensuremath{-}4.5, 4.5] & $z=-2.656$, $e^{-1}$ & 1--30 & well-1 & \\hspace{-3pt} & (\\ensuremath{-}.5)\n")
+    assert bpa.typeset_minus(out) == out
 
 
 def test_colspec_normalisation_is_compact_and_ragged():

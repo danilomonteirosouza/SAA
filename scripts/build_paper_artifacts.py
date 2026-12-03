@@ -59,6 +59,43 @@ def contract_keys(path: Path) -> list[str]:
     return sorted(keys)
 
 
+_NEG_NUMBER = re.compile(r"(?<![\w\\{-])-(?=\.?\d)")
+
+
+def typeset_minus(tex: str) -> str:
+    """Typeset the sign of negative numbers in text mode as a minus (``\\ensuremath{-}``)
+    instead of a hyphen.  Comment lines and math mode (``$...$``) are left unchanged, as are
+    hyphens inside words, ranges (``--``) and command arguments.  Idempotent."""
+    out = []
+    for line in tex.splitlines(keepends=True):
+        if line.lstrip().startswith("%"):
+            out.append(line); continue
+        parts = re.split(r"((?<!\\)\$)", line)
+        in_math = False
+        for i, part in enumerate(parts):
+            if part == "$":
+                in_math = not in_math
+            elif not in_math:
+                parts[i] = _NEG_NUMBER.sub(lambda _m: r"\ensuremath{-}", part)
+        out.append("".join(parts))
+    return "".join(out)
+
+
+def _typeset_values_minus(path: Path) -> None:
+    """``\\def\\ResX{-0.05}`` -> ``\\def\\ResX{\\ensuremath{-}0.05}``."""
+    with open(path, encoding="utf-8", newline="") as f:
+        text = f.read()
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write(re.sub(r"(\\def\\Res[A-Za-z]+\{)-(?=\.?\d)", lambda m: m.group(1) + r"\ensuremath{-}", text))
+
+
+def _copy_table(src: Path, dst: Path) -> None:
+    with open(src, encoding="utf-8", newline="") as f:
+        text = f.read()
+    with open(dst, "w", encoding="utf-8", newline="") as f:
+        f.write(typeset_minus(text))
+
+
 def build(analysis_dirs: list[Path], target: Path, *, contract: Path | None = None, allow_overleaf: bool = False) -> dict:
     target = Path(target).resolve()
     if "overleaf" in str(target).lower() and not allow_overleaf:
@@ -71,11 +108,12 @@ def build(analysis_dirs: list[Path], target: Path, *, contract: Path | None = No
     (gen / "tables").mkdir(parents=True, exist_ok=True)
     (target / "figures").mkdir(parents=True, exist_ok=True)
     write_values_tex(keys, gen / "values.tex")
+    _typeset_values_minus(gen / "values.tex")
     keys.to_csv(gen / "values_exact.csv", index=False)
     tables, figures = [], []
     for d in analysis_dirs:
         for p in sorted((Path(d) / "tables").glob("rev_*.tex")):
-            shutil.copyfile(p, gen / "tables" / p.name); tables.append(p.name)
+            _copy_table(p, gen / "tables" / p.name); tables.append(p.name)
         for p in sorted((Path(d) / "figures").glob("rev_*.pdf")):
             shutil.copyfile(p, target / "figures" / p.name); figures.append(p.name)
     missing = []
