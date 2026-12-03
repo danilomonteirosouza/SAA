@@ -98,10 +98,12 @@ def _scm_equation(domain) -> list[str]:
     lines = []
     names = domain.feature_names
     W = domain.scm.weights; b = domain.scm.intercept; s = domain.scm.noise_std
+    def var(n: str) -> str:  # multi-letter variable names upright (IEEE math style)
+        return "\\mathrm{" + n.replace('_', chr(92) + '_') + "}"
     for j, name in enumerate(names):
-        terms = [f"{W[j, k]:+.2f}\\,{names[k].replace('_', chr(92) + '_')}" for k in range(j) if W[j, k] != 0]
+        terms = [f"{W[j, k]:+.2f}\\,{var(names[k])}" for k in range(j) if W[j, k] != 0]
         rhs = (f"{b[j]:.2f}" if b[j] else "") + (" " + " ".join(terms) if terms else "")
-        lines.append(f"${name.replace('_', chr(92) + '_')} := {rhs.strip() or '0'} + U_{{{j}}}$, $U_{{{j}}}\\sim\\mathcal N(0,{s[j]:.2f}^2)$")
+        lines.append(f"${var(name)} := {rhs.strip() or '0'} + U_{{{j}}}$, $U_{{{j}}}\\sim\\mathcal N(0,{s[j]:.2f}^2)$")
     return lines
 
 
@@ -141,51 +143,52 @@ def protocol_tables(ctx: Ctx, config_path: Path | None = None) -> None:
     write_tabular(ctx.table("rev_proxy_protocol.tex"), "lp{11cm}", ["Item", "Real-data stress benchmark procedure (structural proxy, not causal ground truth)"], proxy)
     gs = exp.get("generator_settings", {})
     bs = exp.get("baseline_settings", {})
-    hyp = [["Predictors", "LR: lbfgs, max\\_iter 3000; RF: 160 trees, n\\_jobs 1; HGB: sklearn defaults; all with random\\_state = seed"],
-           ["Risk model", "standardised 6 signals; logistic regression, $C=1$ (L2), max\\_iter 3000; label = protocol failure $1-Y_A$"],
+    hyp = [["Predictors", "logistic regression: lbfgs, max\\_iter 3000; random forest: 160 trees, n\\_jobs 1; histogram gradient boosting: sklearn defaults; all with random\\_state = seed"],
+           ["Risk model", "standardized 6 signals; logistic regression, $C=1$ (L2), max\\_iter 3000; label = protocol failure $1-Y_A$"],
            ["Calibration", "Platt scaling on the logit of the raw risk, fitted on risk-cal (all generators pooled)"],
            ["Threshold family", f"{exp.get('threshold_grid_points', 5)} risk-cal quantiles of the generator's own scores + release-all ($m\\le{int(exp.get('threshold_grid_points', 5)) + 1}$, duplicates removed)"],
            ["Certificate", f"one-sided Clopper--Pearson, Bonferroni $\\delta/m$, $\\delta={exp.get('confidence_delta', 0.05)}$, min accepted {exp.get('min_gate_accept', 20)}; largest-coverage certified threshold"],
-           ["Oracle", f"{exp.get('oracle_samples', 128)} executions; $\\hat s\\ge{exp.get('oracle_success_threshold', 0.8)}$, $\\hat v\\ge0.95$, legal, within budget"],
+           ["Protocol label", f"{exp.get('oracle_samples', 128)} executions; $\\hat s\\ge{exp.get('oracle_success_threshold', 0.8)}$, $\\hat v\\ge0.95$, admissible ($L$), within budget ($B$)"],
            ["Evidence", f"IR with {exp.get('robustness_samples', 32)} executions; plausibility $k={exp.get('plausibility_neighbors', 15)}$"],
-           ["Shift (v0.4.0)", f"oracle {exp.get('shift_oracle_samples', exp.get('oracle_samples', 128))} / IR {exp.get('shift_robustness_samples', exp.get('robustness_samples', 32))} executions (v0.3.4: 64 / 16)"],
-           ["Generators", f"FACE $k$={gs.get('face_neighbors')}; CARE pop.\\ {gs.get('care_population')}, gen.\\ {gs.get('care_generations')}; causal oracle {gs.get('causal_oracle_candidates')} cand.; MOEA pop.\\ {gs.get('moea_population')}, gen.\\ {gs.get('moea_generations')}; iCARMA {gs.get('icarma_candidates')} cand., actionable frac.\\ {gs.get('icarma_actionable_fraction')}, pref.\\ $\\sigma$ {gs.get('icarma_preference_sigma')}"],
-           ["Comparators", f"reachable-set max states {bs.get('verification_max_states')}, {bs.get('verification_points_per_feature')} pts/feature; FRS {bs.get('frs_samples')} samples; ReachML {bs.get('reachml_responsiveness_samples')} samples; execution robustness {bs.get('execution_robustness_samples')}"],
-           ["Candidate cap", f"first {exp.get('max_recourse_instances_per_split')} predicted-unfavourable instances per role (shuffled stratified split order); one candidate per instance and generator"],
+           ["Shift (v0.4.0)", f"label {exp.get('shift_oracle_samples', exp.get('oracle_samples', 128))} / IR {exp.get('shift_robustness_samples', exp.get('robustness_samples', 32))} executions (v0.3.4: 64 / 16)"],
+           ["Generators", f"FACE $k$={gs.get('face_neighbors')}; CARE-style {gs.get('care_population')} proposals, {gs.get('care_generations')} rounds; causal oracle {gs.get('causal_oracle_candidates')} cand.; MOEA population {gs.get('moea_population')}, {gs.get('moea_generations')} generations; iCARMA {gs.get('icarma_candidates')} cand., actionable frac.\\ {gs.get('icarma_actionable_fraction')}, pref.\\ $\\sigma$ {gs.get('icarma_preference_sigma')}"],
+           ["Comparators", f"reachable-set max states {bs.get('verification_max_states')}, {bs.get('verification_points_per_feature')} pts/feature; feature responsiveness {bs.get('frs_samples')} samples; ReachML {bs.get('reachml_responsiveness_samples')} samples; execution robustness {bs.get('execution_robustness_samples')}"],
+           ["Candidate cap", f"first {exp.get('max_recourse_instances_per_split')} predicted-unfavorable instances per role (shuffled stratified split order); one candidate per instance and generator"],
            ["Seeds", "data: H(seed, domain, 'data'); split: H(seed, domain, 'split'); candidates/oracle/evidence: H(seed, role, generator, index, stage); H = SHA-256-derived 32-bit"],
            ["Data", f"{exp.get('samples_per_domain')} factual rows per SCM block; split 40/20/15/15/10\\%"]]
     # Single column (\columnwidth = 241.8 pt in ieeeaccess): 1.4 + 6.9 cm + 4 pt = 239.3 pt.
     write_tabular(ctx.table("rev_hyperparameters.tex"), r"@{}p{1.4cm}@{\hspace{4pt}}p{6.9cm}@{}", ["Component", "Setting (code and configs/full.yaml)"], hyp,
                   notes=r"single-column table: fits \columnwidth in \scriptsize")
     # Crosswalk (R1.13): every table/figure of the article and supplement -> generating code -> input.
+    # Crosswalk (R1.13): numbers follow the float order of the article and of the supplement.
     rows = [
-        ("Tab.~related, Fig.~gapmatrix, Fig.~gapsolution, Tab.~rqmap", "static / conceptual (literature review, TikZ); no code", "none"),
-        ("Fig.~protocol (TikZ architecture)", "static / conceptual; mirrors pipeline.py", "none"),
-        ("Tab.~protocol", "static: settings of configs/full.yaml", "configs/full.yaml"),
-        (r"Tab.~floor (94/62/46/30 and $U$)", r"closed form: protocol.py minimum\_zero\_failure\_upper\_bound; analyses\_design.py zero\_failure\_n", r"none (no data)"),
-        (r"Tab.~example = rev\_worked\_example", r"analyses\_misc.py: worked\_example", r"evidence + labels (credit, logistic, seed 1)"),
-        (r"Tab.~feasibility = rev\_generator\_feasibility; rev\_zero\_failure\_grid", r"analyses\_design.py: design", r"actionability\_labels.csv, statistical\_tests.csv"),
-        (r"Tab.~main = rev\_main\_primary, rev\_main\_proxy; Fig.~budget = rev\_budget\_coverage", r"analyses\_main.py: main\_results", r"baseline\_results.csv, actionability\_labels.csv"),
-        (r"Fig.~riskcoverage = rev\_risk\_coverage\_primary/\_proxy; rev\_matched", r"analyses\_main.py: matched\_coverage", r"candidate\_scores.csv (v0.3.4: risk\_coverage.csv)"),
-        (r"Tab.~supervised = rev\_supervised", r"analyses\_v040.py: supervised", r"baseline\_results.csv"),
-        (r"Tab.~stats = rev\_stats", r"inference.py; analyses\_main.py: statistics\_keys", r"baseline\_results.csv, statistical\_tests*.csv"),
-        (r"Tab.~stage = rev\_stage\_decomposition", r"analyses\_design.py: stage\_decomposition", r"evidence + labels + scores"),
-        (r"Tab.~overlap = rev\_overlap; rev\_joint\_ablation", r"analyses\_design.py: overlap", r"actionability\_evidence.csv + labels"),
-        (r"Fig.~gatecal = rev\_gatecal\_scaling (figure, table)", r"analyses\_v040.py: gatecal\_scaling", r"gatecal\_scaling\_results.csv"),
-        (r"Tab.~app-scm, app-constraints, app-hyper, app-crosswalk = rev\_scm\_equations, rev\_constraints, rev\_hyperparameters, rev\_crosswalk; rev\_proxy\_protocol, rev\_signal\_definitions",
+        (r"Tables 1 and 4, Figs.~1 and 2; Table S1", "static / conceptual (literature review, TikZ); no code", "none"),
+        ("Fig.~3 (protocol diagram, TikZ)", "static / conceptual; mirrors pipeline.py", "none"),
+        ("Table 5", "static: settings of configs/full.yaml", "configs/full.yaml"),
+        (r"Table 2 (94/62/46/30 and $U$)", r"closed form: protocol.py minimum\_zero\_failure\_upper\_bound; analyses\_design.py zero\_failure\_n", r"none (no data)"),
+        (r"Table 3 = rev\_worked\_example", r"analyses\_misc.py: worked\_example", r"evidence + labels (credit, logistic, seed 1)"),
+        (r"Table 6 = rev\_generator\_feasibility; Table S2 = rev\_zero\_failure\_grid", r"analyses\_design.py: design", r"actionability\_labels.csv, statistical\_tests.csv"),
+        (r"Table 7, Tables S11--S12 = rev\_main\_primary, rev\_main\_proxy; Fig.~5 = rev\_budget\_coverage", r"analyses\_main.py: main\_results", r"baseline\_results.csv, actionability\_labels.csv"),
+        (r"Fig.~4 = rev\_risk\_coverage\_primary; Fig.~S1 = rev\_risk\_coverage\_proxy; Table S16 = rev\_matched", r"analyses\_main.py: matched\_coverage", r"candidate\_scores.csv (v0.3.4: risk\_coverage.csv)"),
+        (r"Table 8, Table S14 = rev\_supervised", r"analyses\_v040.py: supervised", r"baseline\_results.csv"),
+        (r"Table 9, Table S15 = rev\_stats", r"inference.py; analyses\_main.py: statistics\_keys", r"baseline\_results.csv, statistical\_tests*.csv"),
+        (r"Table 10 = rev\_stage\_decomposition", r"analyses\_design.py: stage\_decomposition", r"evidence + labels + scores"),
+        (r"Table 11 = rev\_overlap; Table S17 = rev\_joint\_ablation", r"analyses\_design.py: overlap", r"actionability\_evidence.csv + labels"),
+        (r"Fig.~6, Table S26 = rev\_gatecal\_scaling", r"analyses\_v040.py: gatecal\_scaling", r"gatecal\_scaling\_results.csv"),
+        (r"Tables 12--15, Tables S4, S5, S7, S10 = rev\_scm\_equations, rev\_constraints, rev\_hyperparameters, rev\_crosswalk; Table S6 = rev\_proxy\_protocol",
          r"analyses\_misc.py: protocol\_tables", r"domains.py, evidence.py, configs/full.yaml (code, no results)"),
-        (r"rev\_calibration, rev\_shift", r"analyses\_main.py: calibration\_shift\_keys", r"risk\_predictions.csv, candidate\_scores.csv, shift\_results.csv"),
-        (r"rev\_ci, rev\_heterogeneity\_generator, rev\_distribution\_aurc", r"analyses\_main.py: heterogeneity", r"baseline\_results.csv"),
-        (r"rev\_heterogeneity\_aurc", r"analyses\_main.py: heterogeneity\_aurc", r"baseline\_results.csv"),
-        (r"rev\_logo", r"cross\_generator.py; analyses\_main.py: logo", r"cross\_generator\_results.csv"),
-        (r"rev\_runtime", r"analyses\_main.py: runtime", r"runtime\_metrics.csv"),
-        (r"rev\_label\_stability", r"analyses\_design.py: label\_stability", r"labels + SAA scores"),
-        (r"rev\_sens\_oracle, rev\_sens\_cert, rev\_sens\_family\_size", r"analyses\_design.py: sensitivity, family\_size\_sensitivity", r"evidence + labels + scores"),
-        (r"rev\_iid, rev\_dependence", r"analyses\_design.py: iid, dependence", r"candidate\_recourses.csv, labels, scores"),
-        (r"rev\_reachml\_aggregation, rev\_reachml\_by\_nfeatures", r"analyses\_v040.py: reachml\_aggregation", r"reachml\_responsiveness.csv, candidate\_scores.csv"),
-        (r"rev\_mc\_stability", r"mc\_study.py; analyses\_v040.py: mc\_stability", r"mc\_agreement.csv, mc\_certification.csv"),
-        (r"rev\_patch\_prepost", r"analyses\_misc.py: patch\_prepost, patch\_branch\_check", r"results/full vs results/full\_v040"),
-        (r"generated/values.tex (all \textbackslash Res... values)", r"scripts/build\_paper\_artifacts.py", r"analysis folder: keys/, tables/, figures/"),
+        (r"Table S19 = rev\_shift; Table S20 = rev\_calibration", r"analyses\_main.py: calibration\_shift\_keys", r"risk\_predictions.csv, candidate\_scores.csv, shift\_results.csv"),
+        (r"Table S13 = rev\_ci; Figs.~S2--S3 = rev\_heterogeneity\_generator, rev\_distribution\_aurc", r"analyses\_main.py: heterogeneity", r"baseline\_results.csv"),
+        (r"Table S29 = rev\_heterogeneity\_aurc", r"analyses\_main.py: heterogeneity\_aurc", r"baseline\_results.csv"),
+        (r"Table S18 = rev\_logo", r"cross\_generator.py; analyses\_main.py: logo", r"cross\_generator\_results.csv"),
+        (r"Table S21 = rev\_runtime", r"analyses\_main.py: runtime", r"runtime\_metrics.csv"),
+        (r"Table S22 = rev\_label\_stability", r"analyses\_design.py: label\_stability", r"labels + SAA scores"),
+        (r"Tables S24, S25, S30 = rev\_sens\_oracle, rev\_sens\_cert, rev\_sens\_family\_size", r"analyses\_design.py: sensitivity, family\_size\_sensitivity", r"evidence + labels + scores"),
+        (r"Tables S3, S28 = rev\_iid, rev\_dependence", r"analyses\_design.py: iid, dependence", r"candidate\_recourses.csv, labels, scores"),
+        (r"Tables S8, S9 = rev\_reachml\_aggregation, rev\_reachml\_by\_nfeatures", r"analyses\_v040.py: reachml\_aggregation", r"reachml\_responsiveness.csv, candidate\_scores.csv"),
+        (r"Table S23 = rev\_mc\_stability", r"mc\_study.py; analyses\_v040.py: mc\_stability", r"mc\_agreement.csv, mc\_certification.csv"),
+        (r"Table S27 = rev\_patch\_prepost", r"analyses\_misc.py: patch\_prepost, patch\_branch\_check", r"results/full vs results/full\_v040"),
+        (r"every number in the text = generated/values.tex", r"scripts/build\_paper\_artifacts.py", r"analysis folder: keys/, tables/, figures/"),
     ]
     cross = [[a_, b_, c_] for a_, b_, c_ in rows]
     # Double-column table* (\textwidth ~ 18.2 cm): 6.4 + 6.0 + 4.8 cm + 4 tabcolsep.

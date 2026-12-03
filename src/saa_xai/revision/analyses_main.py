@@ -200,9 +200,9 @@ def statistics_keys(ctx: Ctx) -> None:
         o = orow(alpha, metric); p = prow("posthoc_reduced_vs_primary", alpha, metric)
         if o is None:
             continue
-        body.append([label, "orig.", integer(o.n_blocks), integer(o.n_nonzero), f"{int(o.wins)}/{int(o.losses)}/{int(o.ties)}", dec(o.mean_delta), dec(o.p_value), dec(o.p_value_holm, 3)])
+        body.append([label, "orig.", integer(o.n_blocks), integer(o.n_nonzero), f"{int(o.wins)}/{int(o.losses)}/{int(o.ties)}", dec(o.mean_delta), dec(o.p_value), dec(o.p_value_holm)])
         if p is not None:
-            body.append(["", "post hoc", "", "", "", "", "", dec(p.p_value_holm, 3)])
+            body.append(["", "post hoc", "", "", "", "", "", dec(p.p_value_holm)])
     write_tabular(ctx.table("rev_stats.tex"), "@{}p{2.1cm}" + r"@{\hspace{3pt}}" + r"@{\hspace{3pt}}".join("lrrrrrr") + "@{}", ["Contrast", "Family", "Pairs", r"$n_{\neq0}$", "W/L/T", "Impr.", "$p$", r"$p_{\mathrm{Holm}}$"], body,
                   notes=f"orig. = v0.3.4 family (m={int((st.analysis_role == 'secondary').sum())}); post hoc = reduced family declared after review (m={int(fam.get('posthoc_reduced_vs_primary', 0))})")
     ph.to_csv(ctx.csv("statistical_tests_posthoc_used.csv"), index=False)
