@@ -74,11 +74,11 @@ def worked_example(ctx: Ctx, *, dataset="credit_scm", model="logistic", seed=1, 
     ctx.save_keys(keys)
     body = []
     for k, s in enumerate(short):
-        body.append([f"Signal {s}", dec(x[k]), f"$z={z[k]:.3f}$, $w={lr.coef_[0][k]:.3f}$"])
+        body.append([f"Signal {s}", dec(x[k]), f"std.\\ ${z[k]:.3f}$, $w={lr.coef_[0][k]:.3f}$"])
     body += [["Linear predictor $\\eta$", dec(eta), f"$w_0={lr.intercept_[0]:.3f}$"], ["Raw risk $\\sigma(\\eta)$", dec(raw), ""],
-             ["Platt-calibrated risk $\\hat q$", dec(cal_risk), f"$a={a_p:.3f}$, $b={b_p:.3f}$"],
-             [f"Certified threshold ($\\alpha={alpha:g}$)".replace("0.", "."), dec(cert.threshold) if cert.threshold is not None else "none", f"$U={cert.upper_risk_bound:.3f}$, $n={cert.accepted}$"],
-             ["Decision", decision, ""], ["Oracle $\\hat s_{128}$ / label", dec(row.success_probability), "actionable" if bool(row.actionable) else "non-actionable"]]
+             ["Platt-calibrated risk $\\hat q$", dec(cal_risk), f"slope ${a_p:.3f}$, intercept ${b_p:.3f}$"],
+             [f"Certified threshold ($\\alpha={alpha:g}$)".replace("0.", "."), dec(cert.threshold) if cert.threshold is not None else "none", f"$U={cert.upper_risk_bound:.4f}$, $n={cert.accepted}$"],
+             ["Decision", decision, ""], ["Protocol label: $\\hat s_{128}$ / outcome", dec(row.success_probability), "actionable" if bool(row.actionable) else "non-actionable"]]
     write_tabular(ctx.table("rev_worked_example.tex"), "lrl", ["Step", "Value", "Detail"], body,
                   notes=f"{dataset}, {model}, seed {seed}, {generator}, test candidate {row.instance_id}")
 
@@ -130,8 +130,8 @@ def protocol_tables(ctx: Ctx, config_path: Path | None = None) -> None:
                 ratios.append(ctxd.execution_noise_scale * (c.upper - c.lower) / sd[j])
     write_tabular(ctx.table("rev_scm_equations.tex"), r"@{}p{2.0cm}@{\hspace{4pt}}p{10.0cm}@{\hspace{4pt}}p{5.3cm}@{}", ["Domain", "Structural equations (topological order)", "Label mechanism"], eq_rows,
                   notes="known SCMs; support [-4.5, 4.5] per feature; factual draws by rejection sampling inside the support; target y=1[score>=0] (domains.py)")
-    write_tabular(ctx.table("rev_constraints.tex"), "@{}lllllllll@{}", ["Domain", "Feature", "Mutable", "Direction", "Step", "Cost $w_j$", "Bounds", "Budget $b$", "Noise $\\sigma_e$"], cons_rows,
-                  notes="execution noise s.d. = sigma_e x (upper - lower)")
+    write_tabular(ctx.table("rev_constraints.tex"), "@{}lllllllll@{}", ["Domain", "Feature", "Mutable", "Direction", "Step", "Cost $w_j$", "Bounds", "Budget $b$", "Noise $\\kappa$"], cons_rows,
+                  notes="execution noise s.d. = kappa x (upper - lower)")
     keys.add("ResExecNoiseSdMin", float(min(ratios)), "num2", note="execution-noise s.d. / empirical feature s.d. (mutable SCM features)")
     keys.add("ResExecNoiseSdMax", float(max(ratios)), "num2")
     proxy = [["Feature subset", "first 8 columns in dataset order (Iris: 4); first column immutable, others mutable, direction any, no step, cost weight 1"],
