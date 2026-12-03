@@ -598,6 +598,10 @@ def stage_decomposition(ctx: Ctx) -> None:
     keys.add("ResStageFullViolAlphaFifteen", v("c_saa_certified", 0.15, "violation"), "pct3")
     keys.add("ResStageFullViolAlphaFive", v("c_saa_certified", 0.05, "violation"), "pct3")
     keys.add("ResStagePluginViolAlphaFifteen", v("b_plugin_q_le_alpha", 0.15, "violation"), "pct3")
+    keys.add("ResStagePluginViolAlphaFive", v("b_plugin_q_le_alpha", 0.05, "violation"), "pct3")
+    # (b3): same threshold family and gate-calibration candidates as SAA-XAI, empirical failure rate instead of the exact bound
+    keys.add("ResStageGateEmpViolAlphaFive", v("b_gatecal_empirical", 0.05, "violation"), "pct3")
+    keys.add("ResStageGateEmpViolAlphaFifteen", v("b_gatecal_empirical", 0.15, "violation"), "pct3")
     keys.add("ResStageRuleViolAlphaFifteen", v("a_rule_direct", 0.15, "violation"), "pct3")
     ctx.save_keys(keys)
     labels = {"a_rule_direct": "(a) Rule, no certification", "a_signals_mean_certified": "(a) Mean of signals + cert.",
