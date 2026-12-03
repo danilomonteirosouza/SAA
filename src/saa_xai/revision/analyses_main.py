@@ -175,6 +175,8 @@ def statistics_keys(ctx: Ctx) -> None:
     keys.add("ResAurcHolm", r.p_value_holm if r is not None else math.nan, "pval")
     r = prow("posthoc_reduced_vs_primary", a_min, "aurc")
     keys.add("ResAurcHolmPosthoc", r.p_value_holm if r is not None else math.nan, "pval")
+    r = prow("posthoc_wide_vs_primary", a_min, "aurc")
+    keys.add("ResAurcHolmPosthocWide", r.p_value_holm if r is not None else math.nan, "pval")
     r = orow(top, "coverage")
     keys.add("ResCovAlphaFifteenP", r.p_value if r is not None else math.nan, "pval")
     keys.add("ResCovAlphaFifteenHolm", r.p_value_holm if r is not None else math.nan, "pval")
@@ -183,28 +185,36 @@ def statistics_keys(ctx: Ctx) -> None:
     keys.add("ResCovAlphaFifteenImprovement", r.mean_delta if r is not None else math.nan, "dec4")
     r = prow("posthoc_reduced_vs_primary", top, "coverage")
     keys.add("ResCovAlphaFifteenHolmPosthoc", r.p_value_holm if r is not None else math.nan, "pval")
+    r = prow("posthoc_wide_vs_primary", top, "coverage")
+    keys.add("ResCovAlphaFifteenHolmPosthocWide", r.p_value_holm if r is not None else math.nan, "pval")
     r = orow(top, "useful_coverage")
     keys.add("ResUcovAlphaFifteenP", r.p_value if r is not None else math.nan, "pval")
     r = prow("posthoc_reduced_vs_primary", top, "useful_coverage")
     keys.add("ResUcovAlphaFifteenHolmPosthoc", r.p_value_holm if r is not None else math.nan, "pval")
+    r = prow("posthoc_wide_vs_primary", top, "useful_coverage")
+    keys.add("ResUcovAlphaFifteenHolmPosthocWide", r.p_value_holm if r is not None else math.nan, "pval")
     keys.add("ResHolmFamilySize", int((st.analysis_role == "secondary").sum()), "int")
     fam = ph.groupby("family").size()
     keys.add("ResPosthocFamilySize", int(fam.get("posthoc_reduced_vs_primary", 0)), "int")
     keys.add("ResPosthocWideFamilySize", int(fam.get("posthoc_wide_vs_primary", 0)), "int")
     sup = ph[(ph.family == "posthoc_supervised") & (ph.comparison == f"SAA_vs_sup__{REACH}") & (ph.metric == "aurc")]
     keys.add("ResSupReachAurcP", sup.p_value.iloc[0] if len(sup) else math.nan, "pval")
+    keys.add("ResSupReachAurcHolm", sup.p_value_holm.iloc[0] if len(sup) else math.nan, "pval")
+    keys.add("ResPosthocSupFamilySize", int(fam.get("posthoc_supervised", 0)), "int")
     ctx.save_keys(keys)
     # Table: confirmatory + key contrasts, original and post hoc Holm.
     body = [[r"Coverage $.05$ vs.\ ReachML (confirmatory)", "--", integer(conf.n_blocks), integer(conf.n_nonzero), f"{int(conf.wins)}/{int(conf.losses)}/{int(conf.ties)}", dec(conf.mean_delta), dec(conf.p_value), "--"]]
     for label, alpha, metric in (("AURC vs.\\ ReachML", a_min, "aurc"), (r"Coverage $.15$ vs.\ ReachML", top, "coverage"), (r"Useful cov.\ $.15$ vs.\ ReachML", top, "useful_coverage")):
-        o = orow(alpha, metric); p = prow("posthoc_reduced_vs_primary", alpha, metric)
+        o = orow(alpha, metric); p = prow("posthoc_reduced_vs_primary", alpha, metric); w = prow("posthoc_wide_vs_primary", alpha, metric)
         if o is None:
             continue
         body.append([label, "orig.", integer(o.n_blocks), integer(o.n_nonzero), f"{int(o.wins)}/{int(o.losses)}/{int(o.ties)}", dec(o.mean_delta), dec(o.p_value), dec(o.p_value_holm)])
         if p is not None:
-            body.append(["", "post hoc", "", "", "", "", "", dec(p.p_value_holm)])
+            body.append(["", "reduced", "", "", "", "", "", dec(p.p_value_holm)])
+        if w is not None:
+            body.append(["", "wide", "", "", "", "", "", dec(w.p_value_holm)])
     write_tabular(ctx.table("rev_stats.tex"), "@{}p{2.1cm}" + r"@{\hspace{3pt}}" + r"@{\hspace{3pt}}".join("lrrrrrr") + "@{}", ["Contrast", "Family", "Pairs", r"$n_{\neq0}$", "W/L/T", "Impr.", "$p$", r"$p_{\mathrm{Holm}}$"], body,
-                  notes=f"orig. = v0.3.4 family (m={int((st.analysis_role == 'secondary').sum())}); post hoc = reduced family declared after review (m={int(fam.get('posthoc_reduced_vs_primary', 0))})")
+                  notes=f"orig. = v0.3.4 family (m={int((st.analysis_role == 'secondary').sum())}); reduced and wide = post hoc families declared after review (m={int(fam.get('posthoc_reduced_vs_primary', 0))} and m={int(fam.get('posthoc_wide_vs_primary', 0))})")
     ph.to_csv(ctx.csv("statistical_tests_posthoc_used.csv"), index=False)
 
 
