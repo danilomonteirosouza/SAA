@@ -299,3 +299,39 @@ def test_logo_records_unevaluable_generators():
     res = leave_one_generator_out(evidence=e, actionable=y, alpha=0.3, delta=0.1, seed=1, min_accept=2)
     status = {r.held_out_generator: r.status for r in res}
     assert status["b"].startswith("skipped") and len(res) == 2
+
+
+def test_mc_reproduction_check_separates_order_ambiguous_candidates():
+    from saa_xai.revision.mc_study import reproduction_check
+    keys = dict(dataset="d", model="m", seed=1, split="test")
+    merged = pd.DataFrame([
+        {**keys, "generator": "nearest_positive", "instance_id": "test:1", "actionable": True, "label_128_rerun": True,
+         "success_probability": 0.9, "s_128_rerun": 0.9, "implementation_robustness": 0.5, "ir_32_rerun": 0.5},
+        {**keys, "generator": "causal_moea_reference", "instance_id": "test:2", "actionable": True, "label_128_rerun": False,
+         "success_probability": 0.85, "s_128_rerun": 0.75, "implementation_robustness": 0.4, "ir_32_rerun": 0.4},
+        {**keys, "generator": "causal_moea_reference", "instance_id": "test:3", "actionable": False, "label_128_rerun": False,
+         "success_probability": 0.2, "s_128_rerun": 0.2, "implementation_robustness": 0.1, "ir_32_rerun": 0.1},
+    ])
+    sizes = merged[["dataset", "model", "seed", "split", "generator", "instance_id"]].assign(n_intervened=[3, 2, 1])
+    rep = reproduction_check(merged, sizes)
+    assert rep["candidates_checked"] == 2 and rep["label_mismatches"] == 0 and rep["s_max_abs_diff"] == 0.0
+    assert rep["order_ambiguous_candidates"] == 1 and rep["order_ambiguous_label_mismatches"] == 1
+    assert rep["order_ambiguous_s_max_abs_diff"] == pytest.approx(0.1)
+    replay = sizes.iloc[[1]][["dataset", "model", "seed", "split", "generator", "instance_id"]].assign(reproduced=[True], orders_tried=[2])
+    assert reproduction_check(merged, sizes, replay)["order_ambiguous_unreproduced"] == 0
+    assert reproduction_check(merged, sizes, replay.assign(reproduced=[False]))["order_ambiguous_unreproduced"] == 1
+
+
+def test_moea_labels_are_reproduced_after_restoring_key_order(smoke_run):
+    """Every persisted MOEA label with >=2 intervened features is reproduced exactly by
+    some insertion order of its (sorted-on-disk) intervention."""
+    from saa_xai.revision.data import RunData
+    from saa_xai.revision.mc_study import ORDER_DEPENDENT_GENERATORS, _KEYS, _intervention_sizes, _replay_order_ambiguous
+    cfg, root = smoke_run
+    cand = RunData(root).candidates
+    sizes = _intervention_sizes(root, sorted(cand.dataset.unique()), sorted(cand.model.unique()), sorted(cand.seed.unique()))
+    amb = cand.merge(sizes, on=_KEYS, how="inner")
+    amb = amb.loc[amb.generator.isin(ORDER_DEPENDENT_GENERATORS) & (amb.n_intervened >= 2), _KEYS + ["success_probability", "actionable"]]
+    replay = _replay_order_ambiguous(root, cfg.path, "cpu", amb)
+    assert len(replay) == len(amb)
+    assert replay["reproduced"].all()

@@ -37,7 +37,17 @@ the six SCM domains.
 * Final verdict: `<out>/RUN_STATUS.json` → `"verdict": "SUCCESS"` (exit code 0). The check requires:
   all configured blocks present in the merged runs, exactly one confirmatory row in
   `statistical_tests.csv`, the MC study reproducing the archived 128-run labels
-  (`label_mismatches = 0`), no analysis in error, and `paper_build_v040/generated/values.tex` present.
+  (`label_mismatches = 0` and `order_ambiguous_unreproduced = 0`), no analysis in error, and
+  `paper_build_v040/generated/values.tex` present.
+* MC reproduction detail: the oracle draws one execution-noise column per intervened feature in
+  the insertion order of the intervention, whereas `candidate_recourses.csv` stores interventions
+  with sorted keys. All generators except `causal_moea_reference` insert keys in ascending order,
+  so their candidates are replayed exactly from the CSV. MOEA candidates with two or more
+  intervened features are replayed under every key order (`csv/mc_order_replay.csv`); one order
+  must reproduce the persisted score and label exactly. In the FULL v0.4.0 run: 129,250
+  candidates replayed exactly from the CSV and all 350 order-ambiguous MOEA candidates reproduced
+  after restoring the key order (120 needed the reversed order). Persisted labels are never
+  affected; the 512/1,024-execution and noise variants use independent streams.
 * `paper_build_v040/generated/missing_keys.txt` lists contract keys without value (should be empty
   for the FULL).
 

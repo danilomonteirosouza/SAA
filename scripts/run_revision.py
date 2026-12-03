@@ -375,7 +375,7 @@ def main(argv=None) -> int:
                 ok = False
             if name == "analyses" and any(v == "error" for v in res.values()):
                 ok = False
-            if name == "mc" and (res.get("label_mismatches", 1) != 0):
+            if name == "mc" and (res.get("label_mismatches", 1) != 0 or res.get("order_ambiguous_unreproduced", 0) != 0):
                 ok = False
             if name == "artifacts" and not res.get("exists"):
                 ok = False

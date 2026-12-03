@@ -6,7 +6,10 @@ the fitted predictor of each block, re-reads every persisted candidate
 (original state, proposed state, direct intervention) and:
 
 1. re-runs the 128-execution oracle and the 32-execution IR with the original
-   RNG streams and checks that the persisted label/IR are reproduced;
+   RNG streams and checks that the persisted label/IR are reproduced exactly
+   (for multi-feature MOEA candidates, whose intervention key order is not
+   persisted, the oracle is replayed under every key order and one must match;
+   see ``ORDER_DEPENDENT_GENERATORS``);
 2. relabels every candidate with 512 and 1024 executions (independent RNG);
 3. recomputes IR with 128 executions;
 4. relabels and recomputes IR with the execution-noise scale multiplied by
@@ -31,6 +34,118 @@ import numpy as np
 import pandas as pd
 
 VARIANTS = ("base_128", "oracle_512", "oracle_1024", "ir_128", "noise_x0.5", "noise_x1.5")
+
+
+# Generators whose persisted intervention cannot be replayed with the original
+# execution-noise assignment.  The oracle draws one noise column per intervened
+# feature in the *insertion order* of the intervention dict, while
+# candidate_recourses.csv stores the dict with sorted keys.  Every generator
+# except the MOEA reference inserts keys in ascending order, so the persisted
+# order equals the original one; the MOEA reference inserts keys in the random
+# order of its mutations, so for its candidates with >= 2 intervened features
+# the re-run assigns the same i.i.d. draws to permuted features.  The persisted
+# labels are not affected (they come from the pipeline itself); only the exact
+# replay of those candidates from the CSV is impossible.  The IR re-run is
+# order-invariant (it iterates the sorted changed features) and is checked on
+# every candidate.
+ORDER_DEPENDENT_GENERATORS = frozenset({"causal_moea_reference"})
+_KEYS = ["dataset", "model", "seed", "split", "generator", "instance_id"]
+
+
+def _intervention_sizes(source: Path, domains, models, seeds) -> pd.DataFrame:
+    from .data import _read
+    rec = _read(Path(source) / "csv" / "candidate_recourses.csv", _KEYS + ["intervention"],
+                {"dataset": list(domains), "model": list(models), "seed": lambda s: s.isin(list(seeds))})
+    rec["n_intervened"] = rec["intervention"].map(lambda s: len(json.loads(s)) if isinstance(s, str) else 0)
+    return rec[_KEYS + ["n_intervened"]]
+
+
+def _replay_order_ambiguous(source: Path, config: Path, backend: str, keys: pd.DataFrame) -> pd.DataFrame:
+    """Re-run the 128-execution oracle of each order-ambiguous candidate under every
+    insertion order of its intervened features (original RNG stream).
+
+    Returns one row per candidate with ``reproduced`` = some order reproduces the
+    persisted success probability and label exactly.  This verifies that the
+    persisted values are exactly the pipeline's output and that the only source of
+    replay differences is the unpersisted key order.
+    """
+    from itertools import permutations
+    from ..config import load_config
+    from ..domains import get_domain
+    from ..models import make_model
+    from ..oracle import SCMActionabilityOracle
+    from ..rng import derived_seed, numpy_rng
+    from ..runtime import resolve_compute_runtime
+    from ..splits import stratified_five_way_split
+    from ..types import CandidateRecourse
+    from .data import _read
+
+    if keys.empty:
+        return pd.DataFrame(columns=_KEYS + ["reproduced", "orders_tried"])
+    cfg = load_config(config)
+    exp = cfg.experiment
+    runtime = resolve_compute_runtime({**cfg.compute, "backend": backend, "allow_cpu_fallback": True})
+    rec = _read(Path(source) / "csv" / "candidate_recourses.csv", _KEYS + ["original", "proposed", "intervention", "target_class"],
+                {"dataset": sorted(keys.dataset.unique()), "model": sorted(keys.model.unique()), "seed": lambda s: s.isin(sorted(keys.seed.unique())),
+                 "generator": sorted(keys.generator.unique())})
+    todo = keys.merge(rec, on=_KEYS, how="inner", validate="one_to_one")
+    rows = []
+    for (dataset, model_name, seed), g in todo.groupby(["dataset", "model", "seed"], sort=True):
+        seed = int(seed)
+        domain = get_domain(dataset)
+        X, y = domain.sample(int(exp["samples_per_domain"]), numpy_rng(seed, dataset, "data"))
+        split = stratified_five_way_split(y, dict(exp["split_proportions"]), seed=derived_seed(seed, dataset, "split"))
+        model = make_model(model_name, seed).fit(X[split.predictor_train], y[split.predictor_train]).attach_runtime(runtime)
+        oracle = SCMActionabilityOracle(domain.scm, model, domain.context, n_samples=int(exp.get("oracle_samples", 128)),
+                                        success_threshold=float(exp.get("oracle_success_threshold", 0.8)))
+        for r in g.itertuples(index=False):
+            split_name, index = str(r.instance_id).split(":", 1)
+            iv = {int(k): float(v) for k, v in json.loads(r.intervention).items()}
+            hit, tried = False, 0
+            for order in permutations(list(iv)):
+                tried += 1
+                cand = CandidateRecourse(np.asarray(json.loads(r.original), float), np.asarray(json.loads(r.proposed), float), int(r.target_class),
+                                         r.generator, r.instance_id, intervention={k: iv[k] for k in order})
+                o = oracle.evaluate(cand, numpy_rng(seed, split_name, r.generator, int(index), "oracle"))
+                if o.success_probability == float(r.success_probability) and bool(o.actionable) == bool(r.actionable):
+                    hit = True
+                    break
+            rows.append({**{k: getattr(r, k) for k in _KEYS}, "reproduced": hit, "orders_tried": tried})
+    return pd.DataFrame(rows)
+
+
+def reproduction_check(merged: pd.DataFrame, sizes: pd.DataFrame, replay: pd.DataFrame | None = None) -> dict:
+    """Exact-replay check of the persisted 128-run label/score and 32-run IR.
+
+    ``label_mismatches``/``s_max_abs_diff`` are computed on the candidates whose
+    original noise assignment is recoverable from the persisted artifact (all
+    candidates except multi-feature ones of ORDER_DEPENDENT_GENERATORS) and must
+    be zero.  The order-ambiguous candidates are reported separately; with
+    ``replay`` (from :func:`_replay_order_ambiguous`) the check also counts those
+    that no insertion order reproduces (``order_ambiguous_unreproduced``, must be 0).
+    """
+    m = merged.merge(sizes, on=_KEYS, how="left", validate="one_to_one")
+    if m["n_intervened"].isna().any():
+        raise ValueError("MC reproduction check: candidates without a persisted intervention")
+    ambiguous = (m["generator"].isin(ORDER_DEPENDENT_GENERATORS) & (m["n_intervened"] >= 2)).to_numpy()
+    lab = m["label_128_rerun"].astype(bool).to_numpy() != m["actionable"].astype(bool).to_numpy()
+    sdiff = (m["s_128_rerun"] - m["success_probability"]).abs().to_numpy()
+    irdiff = (m["ir_32_rerun"] - m["implementation_robustness"]).abs().to_numpy()
+    strict = ~ambiguous
+    return {
+        "candidates_checked": int(strict.sum()),
+        "label_mismatches": int(lab[strict].sum()),
+        "s_max_abs_diff": float(sdiff[strict].max()) if strict.any() else 0.0,
+        "ir_max_abs_diff": float(irdiff.max()) if len(irdiff) else 0.0,
+        "order_ambiguous_candidates": int(ambiguous.sum()),
+        "order_ambiguous_s_differing": int((sdiff[ambiguous] > 1e-12).sum()),
+        "order_ambiguous_label_mismatches": int(lab[ambiguous].sum()),
+        "order_ambiguous_s_max_abs_diff": float(sdiff[ambiguous].max()) if ambiguous.any() else 0.0,
+        **({} if replay is None else {
+            "order_ambiguous_replayed": int(len(replay)),
+            "order_ambiguous_unreproduced": int((~replay["reproduced"].astype(bool)).sum()) + int(ambiguous.sum()) - int(len(replay)),
+        }),
+    }
 
 
 def _cohen_kappa(a: np.ndarray, b: np.ndarray) -> float:
@@ -138,9 +253,12 @@ def run_mc_study(*, source: Path, config: Path, out: Path, seeds=(1, 2, 3), mode
     merged = cand.merge(mc, on=["dataset", "model", "seed", "split", "generator", "instance_id"], how="inner", validate="one_to_one")
     merged.to_csv(out / "csv" / "mc_candidates.csv", index=False)
     base_y = merged.actionable.to_numpy(bool)
-    repro = {"label_mismatches": int((merged.label_128_rerun.astype(bool) != base_y).sum()),
-             "s_max_abs_diff": float((merged.s_128_rerun - merged.success_probability).abs().max()),
-             "ir_max_abs_diff": float((merged.ir_32_rerun - merged.implementation_robustness).abs().max())}
+    sizes = _intervention_sizes(source, domains, models, seeds)
+    amb = merged.merge(sizes, on=_KEYS, how="left", validate="one_to_one")
+    amb = amb.loc[amb.generator.isin(ORDER_DEPENDENT_GENERATORS) & (amb.n_intervened >= 2), _KEYS + ["success_probability", "actionable"]]
+    replay = _replay_order_ambiguous(source, config, backend, amb)
+    replay.to_csv(out / "csv" / "mc_order_replay.csv", index=False)
+    repro = reproduction_check(merged, sizes, replay)
     variants = {
         "base_128": (base_y, merged.implementation_robustness.to_numpy(float)),
         "oracle_512": (merged.label_512.astype(bool).to_numpy(), merged.implementation_robustness.to_numpy(float)),
