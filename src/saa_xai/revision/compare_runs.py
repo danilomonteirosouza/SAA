@@ -37,6 +37,7 @@ def compare_baseline(old: RunData, new: RunData, *, domains=None, methods=None) 
         a = a[a.dataset.isin(domains)]; b = b[b.dataset.isin(domains)]
     if methods is not None:
         a = a[a.method.isin(methods)]; b = b[b.method.isin(methods)]
+    a, b = a.copy(), b.copy()
     for f in (a, b):
         f["alpha"] = f["alpha"].astype(float).round(6)
     m = a[FAMILY + METRICS].merge(b[FAMILY + METRICS], on=FAMILY, how="inner", suffixes=("_old", "_new"))
@@ -67,6 +68,7 @@ def compare_candidates(old: RunData, new: RunData, *, domains=None) -> dict:
 def compare_statistics(old: RunData, new: RunData) -> pd.DataFrame:
     a = old.read("statistical_tests.csv"); b = new.read("statistical_tests.csv")
     key = ["analysis_role", "alpha", "metric", "comparison"]
+    a, b = a.copy(), b.copy()
     for f in (a, b):
         f["alpha"] = f["alpha"].astype(float).round(6)
     m = a.merge(b, on=key, how="outer", suffixes=("_old", "_new"), indicator=True)
