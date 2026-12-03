@@ -161,17 +161,17 @@ def gatecal_scaling(ctx: Ctx, scaling_root: Path) -> bool:
     fig, axes = plt.subplots(1, 2, figsize=(3.5, 1.9), sharey=False)
     palette = {"SAA": (COLORS["SAA"], "SAA-XAI", "o"), REACH: (COLORS[REACH], "ReachML", "s"), f"sup__{REACH}": (COLORS[f"sup__{REACH}"], "Sup. ReachML", "^")}
     caps = sorted(t.gate_cal_cap.unique())
-    dodge = 0.012 * (max(caps) - min(caps) if len(caps) > 1 else 1.0)
+    dodge = 0.045 * (max(caps) - min(caps) if len(caps) > 1 else 1.0)  # horizontal offset between methods, so that equal values stay visible
     for ax, a in zip(axes, (0.05, 0.15)):
         for k, (m, (color, label, marker)) in enumerate(palette.items()):
             s = t[(t.method == m) & np.isclose(t.alpha, a)].sort_values("gate_cal_cap")
             if s.empty:
                 continue
             ax.errorbar(s.gate_cal_cap + (k - 1) * dodge, 100 * s.coverage, yerr=[100 * (s.coverage - s.ci_low).clip(lower=0), 100 * (s.ci_high - s.coverage).clip(lower=0)],
-                        marker=marker, ms=3, capsize=1.5, lw=1.2, color=color, label=label)
+                        marker=marker, ms=3, capsize=1.5, lw=1.2, color=color, label=label, ls="--" if m == f"sup__{REACH}" else "-")
         ax.set_title(f"α = {a:g}")
         ax.set_xticks(caps)
-        ax.set_ylim(bottom=0)
+        ax.margins(y=0.06)  # small margin below zero, so that markers at zero coverage are drawn in full
         ax.grid(axis="y")
     axes[0].set_ylabel("Macro test coverage (%)")
     fig.supxlabel("Gate-cal candidates per generator family (n)", fontsize=7.5)

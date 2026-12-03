@@ -124,7 +124,7 @@ def _budget_figure(ctx: Ctx, base: pd.DataFrame) -> None:
     fig, axes = plt.subplots(1, 2, figsize=(3.5, 1.9), sharey=False)
     rows = []
     for ax, scope in zip(axes, ("Primary", "Proxy")):
-        for method, marker in (("SAA", "o"), (REACH, "s")):
+        for k, (method, marker) in enumerate((("SAA", "o"), (REACH, "s"))):
             pts = []
             for a in ALPHAS:
                 sub = _alpha(base[(base.scope == scope) & (base.method == method)], a)
@@ -133,7 +133,8 @@ def _budget_figure(ctx: Ctx, base: pd.DataFrame) -> None:
             arr = np.asarray(pts, float)
             if np.isnan(arr[:, 1]).all():
                 continue
-            ax.errorbar(arr[:, 0], 100 * arr[:, 1], yerr=[100 * (arr[:, 1] - arr[:, 2]), 100 * (arr[:, 3] - arr[:, 1])],
+            dx = 0.0025 * (2 * k - 1)  # small horizontal offset between methods, so that equal values (e.g., zero coverage) stay visible
+            ax.errorbar(arr[:, 0] + dx, 100 * arr[:, 1], yerr=[100 * (arr[:, 1] - arr[:, 2]), 100 * (arr[:, 3] - arr[:, 1])],
                         marker=marker, ms=3.5, capsize=1.5, lw=1.2, color=COLORS.get(method, MUTED), label=method_label(method))
         ax.set_title("Known-SCM (6)" if scope == "Primary" else "Real-data proxy (4)")
         ax.set_xlabel(r"Risk budget $\alpha$")
@@ -610,7 +611,9 @@ def matched_coverage(ctx: Ctx) -> None:
             s2 = agg[(agg.scope == scope) & (agg.method == m) & (agg.coverage > 0)].sort_values("coverage")  # risk undefined at zero coverage
             if s2.empty:
                 continue
-            ax.step(100 * s2.coverage, 100 * s2.risk, where="post", color=palette[m], label=method_label(m), lw=1.4)
+            # the supervised ReachML curve nearly coincides with the unsupervised one: dashed, so that both stay visible
+            dash = {"linestyle": (0, (3, 2))} if m == f"sup__{REACH}" else {}
+            ax.step(100 * s2.coverage, 100 * s2.risk, where="post", color=palette[m], label=method_label(m), lw=1.4, **dash)
             ax.fill_between(100 * s2.coverage, 100 * s2.ci_low, 100 * s2.ci_high, step="post", color=palette[m], alpha=0.15, lw=0)
         ax.set_xlabel("Test coverage (%)"); ax.set_ylabel("NARR (%)")
         ax.set_xlim(0, 100); ax.set_ylim(0, 100); ax.grid(True)
