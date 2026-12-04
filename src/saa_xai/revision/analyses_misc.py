@@ -102,9 +102,11 @@ def _scm_equation(domain) -> list[str]:
         return "\\mathrm{" + n.replace('_', chr(92) + '_') + "}"
     for j, name in enumerate(names):
         terms = [f"{W[j, k]:+.2f}\\,{var(names[k])}" for k in range(j) if W[j, k] != 0]
-        rhs = (f"{b[j]:.2f}" if b[j] else "") + (" " + " ".join(terms) if terms else "")
+        rhs = ((f"{b[j]:.2f}" if b[j] else "") + (" " + " ".join(terms) if terms else "")).strip()
+        if rhs.startswith("+"):  # no intercept: the first coefficient carries no plus sign
+            rhs = rhs[1:]
         eps = f"\\varepsilon_{{{j + 1}}}"
-        lines.append(f"${var(name)} := {(rhs.strip() + ' + ') if rhs.strip() else ''}{eps}$, ${eps}\\sim\\mathcal N(0,{s[j]:.2f}^2)$")
+        lines.append(f"${var(name)} := {(rhs + ' + ') if rhs else ''}{eps}$, ${eps}\\sim\\mathcal N(0,{s[j]:.2f}^2)$")
     return lines
 
 

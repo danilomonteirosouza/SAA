@@ -291,6 +291,7 @@ KEYS = frozenset({
     "ResMinGateAccept",
     "ResMinHolmOriginal",
     "ResMinPWilcoxon",
+    "ResNarrRandomMatchedAlphaFifteen",
     "ResNarrReachAlphaFifteen",
     "ResNarrReachAlphaFifteenUnitMean",
     "ResNarrReachAlphaFifteenWeighted",

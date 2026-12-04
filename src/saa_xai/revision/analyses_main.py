@@ -74,6 +74,10 @@ def main_results(ctx: Ctx) -> None:
     keys.add("ResUcovReachAlphaFifteen", get("Primary", REACH, "useful_coverage_0.15"), "pct3")
     keys.add("ResNarrSaaAlphaFifteen", get("Primary", "SAA", "narr_0.15"), "pct3")
     keys.add("ResNarrReachAlphaFifteen", get("Primary", REACH, "narr_0.15"), "pct3")
+    # Coverage-matched random release diagnostic (pipeline.py): in each family with an SAA-XAI release, the same number
+    # of test candidates is released uniformly at random; macro NARR over the same releasing families.
+    rand = _alpha(base[(base.scope == "Primary") & (base.method == "random_matched_coverage_diagnostic")], 0.15)
+    keys.add("ResNarrRandomMatchedAlphaFifteen", macro_value(rand, "narr"), "pct3")
     # v0.3.4 tables averaged NARR over all units where it is defined (pooled unit mean); the
     # domain-macro NARR above weights each domain equally.  Both are reported for reconciliation.
     for method, tag in (("SAA", "Saa"), (REACH, "Reach")):
