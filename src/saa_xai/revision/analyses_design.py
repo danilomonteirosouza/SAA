@@ -15,7 +15,7 @@ from ..rng import derived_seed
 from .common import Ctx, cluster_bootstrap_macro, macro_value
 from .data import ALPHAS, EVIDENCE, GENERATOR_LABEL, GENERATOR_SHORT, PRIMARY, SIGNAL_SHORT, scope_of
 from .refit import build_family_cache, certify_cached, certify_family, evaluate_certification, fit_scores, iter_families, refit_all_blocks
-from .tables import dec, integer, pct, write_tabular
+from .tables import alpha_label, dec, integer, pct, write_tabular
 
 ALPHA_NAME = {0.05: "AlphaFive", 0.075: "AlphaSevenHalf", 0.1: "AlphaTen", 0.15: "AlphaFifteen"}
 
@@ -68,9 +68,9 @@ def design(ctx: Ctx) -> None:
     keys.add("ResZeroFailNAlphaFiveMOne", zero_failure_n(0.05, 1, ctx.delta), "int")
     body = []
     for a in ALPHAS:
-        row = [f"{a:g}".replace("0.", ".")] + [integer(zero_failure_n(a, m, 0.05)) for m in range(1, 7)] + [integer(zero_failure_n(a, 6, 0.10))]
+        row = [alpha_label(a)] + [integer(zero_failure_n(a, m, 0.05)) for m in range(1, 7)] + [integer(zero_failure_n(a, 6, 0.10))]
         body.append(row)
-    write_tabular(ctx.table("rev_zero_failure_grid.tex"), "lrrrrrrr", [r"$\alpha$"] + [f"$m={m}$" for m in range(1, 7)] + [r"$m=6$, $\delta=.10$"], body,
+    write_tabular(ctx.table("rev_zero_failure_grid.tex"), "lrrrrrrr", [r"$\alpha$"] + [f"$m={m}$" for m in range(1, 7)] + [r"$m=6$, $\delta=0.10$"], body,
                   notes="smallest released gate-cal n with zero failures such that the Bonferroni CP bound <= alpha; delta=.05 unless stated")
     # Generator feasibility from gate-cal labels.
     lab = ctx.run.labels
@@ -120,7 +120,7 @@ def design(ctx: Ctx) -> None:
             continue
         r = prim.loc[g]
         body.append([GENERATOR_LABEL[g], pct(r.actionable_rate, 1), dec(r.mean_actionable, 1), integer(r.max_actionable)] + [pct(r[f"feasible_fraction_{a}"], 1) for a in ALPHAS])
-    write_tabular(ctx.table("rev_generator_feasibility.tex"), "lrrrrrrr", ["Generator", r"Act.\ rate", "Mean act.", "Max act.", r"$.05$", r"$.075$", r"$.10$", r"$.15$"], body,
+    write_tabular(ctx.table("rev_generator_feasibility.tex"), "lrrrrrrr", ["Generator", r"Act.\ rate", "Mean act.", "Max act.", r"$0.05$", r"$0.075$", r"$0.10$", r"$0.15$"], body,
                   notes="known-SCM gate-cal: % actionable, mean/max actionable per family (n<=100); % families with at least n_zero-failure(alpha, m=6) actionable candidates (necessary condition)")
 
 
@@ -249,12 +249,12 @@ def overlap(ctx: Ctx) -> None:
     ctx.save_keys(keys)
     body = []
     labels = [("IF $=1$ $\\Leftrightarrow$ $L(r)$ (\\%)", "IF==1 iff legal", pct), ("CA $\\ge e^{-1}$ $\\Leftrightarrow$ $B(r)$ (\\%)", "CA>=exp(-1) iff within budget", pct),
-              ("corr(IR, $\\hat s_{128}$)", "corr(IR, s_hat)", dec), ("Rule accuracy (\\%)", "rule accuracy", pct), ("Rule sensitivity (\\%)", "rule sensitivity", pct),
+              ("corr(IR, $\\widehat s_{128}$)", "corr(IR, s_hat)", dec), ("Rule accuracy (\\%)", "rule accuracy", pct), ("Rule sensitivity (\\%)", "rule sensitivity", pct),
               ("Rule specificity (\\%)", "rule specificity", pct), ("Actionable rate (\\%)", "actionable rate", pct)]
     for label, q, f in labels:
         body.append([label, f(get("Primary", q)), f(get("Proxy", q))])
-    write_tabular(ctx.table("rev_overlap.tex"), "lrr", ["Quantity", "Known-SCM", "Proxy"], body, notes="all candidates of all roles; rule = IF=1 and CA>=exp(-1) and IR>=0.80")
-    write_tabular(ctx.table("rev_joint_ablation.tex"), r"@{}l@{\hspace{4pt}}rrrr@{}", ["Evidence set", "ROC-AUC", "AURC", r"Cov.\ $.05$", r"Cov.\ $.15$"], abl_body,
+    write_tabular(ctx.table("rev_overlap.tex"), "lrr", ["Quantity", "Primary SCM", "Proxy"], body, notes="all candidates of all roles; rule = IF=1 and CA>=exp(-1) and IR>=0.80")
+    write_tabular(ctx.table("rev_joint_ablation.tex"), r"@{}l@{\hspace{4pt}}rrrr@{}", ["Evidence set", "ROC-AUC", "AURC", r"Cov.\ $0.05$", r"Cov.\ $0.15$"], abl_body,
                   midrules_after=[0, 6, 9, 11, 17],
                   notes="known-SCM macro; refitted complete pipelines (risk model, Platt, thresholds, gate-cal certificate)")
 
@@ -300,7 +300,7 @@ def label_stability(ctx: Ctx, *, draws: int = 200, replicates: int = 200) -> Non
     keys.add("ResLabelFlipProbMean", p.flip_prob_mean, "pct3")
     keys.add("ResLabelUncertainFraction", p.uncertain_fraction, "pct3")
     keys.add("ResNearThresholdFraction", p.near_threshold_fraction, "pct3")
-    # Propagation: posterior-predictive relabelling of gate-cal and test (scores fixed), recertification.
+    # Propagation: posterior-predictive relabeling of gate-cal and test (scores fixed), recertification.
     work = sc[sc.split.isin(["risk_cal", "gate_cal", "test"])].reset_index(drop=True)
     cache = build_family_cache(work, "saa", points=ctx.threshold_points)
     wk_s = np.rint(work.success_probability.to_numpy(float) * n).astype(int)
@@ -329,16 +329,16 @@ def label_stability(ctx: Ctx, *, draws: int = 200, replicates: int = 200) -> Non
             keys.add("ResCovResampledHighAlphaFifteen", v.quantile(0.975), "pct3")
     ctx.save_keys(keys)
     body = [["Mean label-flip probability", pct(sm.flip_prob_mean[0]), pct(sm.flip_prob_mean[1])],
-            [r"Posterior $P(\mathrm{actionable})\in(.05,.95)$", pct(sm.uncertain_fraction[0]), pct(sm.uncertain_fraction[1])],
-            [r"$|\hat s-0.80|\le 1.96\,\mathrm{SE}$", pct(sm.near_threshold_fraction[0]), pct(sm.near_threshold_fraction[1])]]
+            [r"Posterior $P(\mathrm{actionable})\in(0.05,0.95)$", pct(sm.uncertain_fraction[0]), pct(sm.uncertain_fraction[1])],
+            [r"$|\widehat s-0.80|\le 1.96\,\mathrm{SE}$", pct(sm.near_threshold_fraction[0]), pct(sm.near_threshold_fraction[1])]]
     for a in (0.05, 0.15):
-        row = [f"Cov.\\ $\\alpha={a:g}$ under relabelling, mean [P2.5, P97.5]".replace("0.", ".")]
+        row = [f"Cov.\\ $\\alpha={alpha_label(a)}$ under relabeling, mean [P2.5, P97.5]"]
         for scope in ("Primary", "Proxy"):
             v = reps[(reps.scope == scope) & np.isclose(reps.alpha, a)].coverage
             row.append(f"{pct(v.mean())} [{pct(v.quantile(.025))}, {pct(v.quantile(.975))}]")
         body.append(row)
-    write_tabular(ctx.table("rev_label_stability.tex"), "lrr", ["Quantity (\\%)", "Known-SCM", "Proxy"], body,
-                  notes=f"Jeffreys posteriors from n={n} oracle executions; {replicates} posterior-predictive relabellings of gate-cal/test with fixed SAA scores")
+    write_tabular(ctx.table("rev_label_stability.tex"), "lrr", ["Quantity (\\%)", "Primary SCM", "Proxy"], body,
+                  notes=f"Jeffreys posteriors from n={n} oracle executions; {replicates} posterior-predictive relabelings of gate-cal/test with fixed SAA scores")
 
 
 # ------------------------------------------------------------------ A10 sensitivity
@@ -377,7 +377,7 @@ def sensitivity(ctx: Ctx) -> None:
     for s_t in (0.70, 0.80, 0.90):
         for v_t in (0.90, 0.95, 0.99):
             body.append([f"{s_t:.2f}", f"{v_t:.2f}", pct(fr(s_t, v_t)), dec(val(s_t, v_t, 0.05, "aurc")), pct(val(s_t, v_t, 0.05)), pct(val(s_t, v_t, 0.15))])
-    write_tabular(ctx.table("rev_sens_oracle.tex"), "llrrrr", [r"$\tau_s$", r"$\tau_v$", "Fail.\\ rate", "AURC", r"Cov.\ $.05$", r"Cov.\ $.15$"], body,
+    write_tabular(ctx.table("rev_sens_oracle.tex"), "llrrrr", [r"$\tau_s$", r"$\tau_v$", "Fail.\\ rate", "AURC", r"Cov.\ $0.05$", r"Cov.\ $0.15$"], body,
                   notes="known-SCM macro; label relabelled offline from persisted s_hat/v_hat, full SAA pipeline refitted per block")
     # Certification parameters (original labels and scores).
     crow = []
@@ -397,7 +397,7 @@ def sensitivity(ctx: Ctx) -> None:
     keys.add("ResCovSaaMinAcceptThirtyAlphaFifteen", cv(0.05, 30, 0.15), "pct3")
     ctx.save_keys(keys)
     body = [[f"{d:.2f}", str(ma)] + [pct(cv(d, ma, a)) for a in ALPHAS] for d in (0.05, 0.10) for ma in (10, 20, 30)]
-    write_tabular(ctx.table("rev_sens_cert.tex"), "llrrrr", [r"$\delta$", r"$n_{\min}$", r"Cov.\ $.05$", r"$.075$", r"$.10$", r"$.15$"], body,
+    write_tabular(ctx.table("rev_sens_cert.tex"), "llrrrr", [r"$\delta$", r"$n_{\min}$", r"Cov.\ $0.05$", r"$0.075$", r"$0.10$", r"$0.15$"], body,
                   notes="known-SCM macro SAA coverage (%), original labels; delta = family confidence, n_min = min_gate_accept")
 
 
@@ -516,15 +516,15 @@ def iid(ctx: Ctx) -> None:
     sb = pd.DataFrame(boot)
     body = [["Max duplicated factual vectors in a gate-cal family", integer(dup.duplicate_vectors.max()), integer(dup[~dup.dataset.isin(PRIMARY)].duplicate_vectors.max())],
             ["Duplicated instance identifiers", integer(dup.duplicate_ids.sum()), "--"],
-            [r"Cov.\ $.15$, Clopper--Pearson (\%)", pct(macro_value(s15, "coverage")), pct(macro_value(base[(base.method == "SAA") & np.isclose(base.alpha, .15) & ~base.dataset.isin(PRIMARY)], "coverage"))],
-            [r"Cov.\ $.15$, finite-population hypergeometric (\%)", pct(macro_value(hg[hg.dataset.isin(PRIMARY) & np.isclose(hg.alpha, .15)], "coverage")), pct(macro_value(hg[~hg.dataset.isin(PRIMARY) & np.isclose(hg.alpha, .15)], "coverage"))],
+            [r"Cov.\ $0.15$, Clopper--Pearson (\%)", pct(macro_value(s15, "coverage")), pct(macro_value(base[(base.method == "SAA") & np.isclose(base.alpha, .15) & ~base.dataset.isin(PRIMARY)], "coverage"))],
+            [r"Cov.\ $0.15$, finite-population hypergeometric (\%)", pct(macro_value(hg[hg.dataset.isin(PRIMARY) & np.isclose(hg.alpha, .15)], "coverage")), pct(macro_value(hg[~hg.dataset.isin(PRIMARY) & np.isclose(hg.alpha, .15)], "coverage"))],
             [r"Released families with NARR$_{\mathrm{test}}>\alpha$ (\%)", pct(p15.viol_alpha.iloc[0]) if len(p15) else "--", "--"],
-            [r"Expected if true risk $=U$ (\%)", pct(p15.expected_viol_alpha_at_U.iloc[0]) if len(p15) else "--", "--"],
+            [r"Expected share with NARR$_{\mathrm{test}}>\alpha$ if true risk $=U$ (\%)", pct(p15.expected_viol_alpha_at_U.iloc[0]) if len(p15) else "--", "--"],
             [r"Released families with NARR$_{\mathrm{test}}>U$ (\%)", pct(p15.viol_upper.iloc[0]) if len(p15) else "--", "--"],
-            [r"95\% CI cov.\ $.15$, seed clusters (\%)", f"[{pct(sb.ci_low[0])}, {pct(sb.ci_high[0])}]", "--"],
-            [r"95\% CI cov.\ $.15$, seed+instance (\%)", f"[{pct(sb.ci_low[1])}, {pct(sb.ci_high[1])}]", "--"],
+            [r"95\% CI cov.\ $0.15$, seed clusters (\%)", f"[{pct(sb.ci_low[0])}, {pct(sb.ci_high[0])}]", "--"],
+            [r"95\% CI cov.\ $0.15$, seed+instance (\%)", f"[{pct(sb.ci_low[1])}, {pct(sb.ci_high[1])}]", "--"],
             ["ICC of failure across generators (same instance)", dec(icc), "--"]]
-    write_tabular(ctx.table("rev_iid.tex"), "lrr", ["Diagnostic", "Known-SCM", "Proxy"], body, notes="alpha=.15 unless stated; finite pool = gate-cal plus test candidates of the family")
+    write_tabular(ctx.table("rev_iid.tex"), "lrr", ["Diagnostic", "Primary SCM", "Proxy"], body, notes="alpha=0.15 unless stated; finite pool = gate-cal plus test candidates of the family")
 
 
 # ------------------------------------------------------------------ R3.M1 stage decomposition
@@ -605,10 +605,10 @@ def stage_decomposition(ctx: Ctx) -> None:
     keys.add("ResStageRuleViolAlphaFifteen", v("a_rule_direct", 0.15, "violation"), "pct3")
     ctx.save_keys(keys)
     labels = {"a_rule_direct": "(a) Rule, no certification", "a_signals_mean_certified": "(a) Mean of signals + cert.",
-              "b_plugin_q_le_alpha": r"(b) Release if $\hat q\le\alpha$", "b_riskcal_empirical": "(b) Risk-cal empirical risk",
-              "b_gatecal_empirical": "(b) Gate-cal empirical risk", "b_top10pct": "(b) Top 10\\% by $\\hat q$", "c_saa_certified": "(c) SAA-XAI (certified)"}
+              "b_plugin_q_le_alpha": r"(b) Release if $\widehat q\le\alpha$", "b_riskcal_empirical": "(b) Risk-cal empirical risk",
+              "b_gatecal_empirical": "(b) Gate-cal empirical risk", "b_top10pct": "(b) Top 10\\% by $\\widehat q$", "c_saa_certified": "(c) SAA-XAI (certified)"}
     body = [[lab, dec(v(k, 0.05, "aurc")), pct(v(k, 0.05, "coverage")), pct(v(k, 0.15, "coverage")), pct(v(k, 0.05, "violation")), pct(v(k, 0.15, "violation"))] for k, lab in labels.items()]
-    write_tabular(ctx.table("rev_stage_decomposition.tex"), "lrrrrr", ["Stage", "AURC", r"Cov.\ $.05$", r"Cov.\ $.15$", r"Viol.\ $.05$", r"Viol.\ $.15$"], body,
+    write_tabular(ctx.table("rev_stage_decomposition.tex"), "lrrrrr", ["Stage", "AURC", r"Cov.\ $0.05$", r"Cov.\ $0.15$", r"Viol.\ $0.05$", r"Viol.\ $0.15$"], body,
                   notes="known-SCM macro (%); Viol. = % of families with release whose test NARR exceeds alpha")
 
 
@@ -650,7 +650,7 @@ def family_size_sensitivity(ctx: Ctx, points_grid=(2, 5, 10, 31)) -> None:
         body.append([f"{pts}" + (" (base)" if pts == 5 else ""), f"{mm:.1f}", pct(v(pts, 0.05, "coverage")), pct(v(pts, 0.15, "coverage")),
                      pct(v(pts, 0.15, "narr")), pct(v(pts, 0.15, "coverage", "Proxy"))])
     write_tabular(ctx.table("rev_sens_family_size.tex"), "@{}lrrrrr@{}",
-                  ["Quantiles", r"Mean $m$", r"Cov.\ $.05$", r"Cov.\ $.15$", r"NARR $.15$", r"Proxy $.15$"], body,
+                  ["Quantiles", r"Mean $m$", r"Cov.\ $0.05$", r"Cov.\ $0.15$", r"NARR $0.15$", r"Proxy $0.15$"], body,
                   notes="SAA scores recertified with `points` risk-cal quantiles + release-all (m <= points+1 after de-duplication); macro %, known-SCM unless stated")
 
 
@@ -756,9 +756,10 @@ def dependence(ctx: Ctx) -> None:
                    "cross_domain_stream_success": cross_dom_s, "cross_domain_shuffled_fail": cross_dom_ref, "icc_family": icc_family}]).to_csv(
         ctx.csv("dependence_structure.csv"), index=False)
     body = [[f"DEFF {d:g}", pct(cv(d, 0.05)), pct(cv(d, 0.15)), pct(cv(d, 0.15, "Proxy"))] for d in (1.0, 1.1, 1.25, 1.5, 2.0)]
-    body += [["Resid.\\ corr.\\ failure, other predictor", dec(cross_pred_f), "", ""],
+    body += [[r"\emph{Diagnostic}", r"\emph{Value}", "", ""],
+             ["Resid.\\ corr.\\ failure, other predictor", dec(cross_pred_f), "", ""],
              ["Resid.\\ corr.\\ failure, other domain, same stream", dec(cross_dom_f), "", ""],
              ["Same, indices permuted (reference)", dec(cross_dom_ref), "", ""],
              ["ICC of failure between families", dec(icc_family), "", ""]]
-    write_tabular(ctx.table("rev_dependence.tex"), "@{}lrrr@{}", ["DEFF / diagnostic", r"Cov.\ $.05$", r"Cov.\ $.15$", r"Proxy $.15$"], body,
+    write_tabular(ctx.table("rev_dependence.tex"), "@{}lrrr@{}", ["DEFF", r"Cov.\ $0.05$", r"Cov.\ $0.15$", r"Proxy $0.15$"], body,
                   midrules_after=[4], notes="SAA recertified with Clopper-Pearson on n/DEFF and k/DEFF (macro %); correlations over known-SCM candidates of all roles")

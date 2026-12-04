@@ -19,7 +19,7 @@ from .common import Ctx
 from .compare_runs import PRE_PATCH_DOMAINS, compare_baseline, compare_candidates, compare_statistics, summarize
 from .data import EVIDENCE, RunData
 from .refit import pooled
-from .tables import dec, integer, pct, write_tabular
+from .tables import alpha_label, dec, integer, pct, write_tabular
 
 
 # ------------------------------------------------------------------ A20 worked example
@@ -76,10 +76,10 @@ def worked_example(ctx: Ctx, *, dataset="credit_scm", model="logistic", seed=1, 
     for k, s in enumerate(short):
         body.append([f"Signal {s}", dec(x[k]), f"std.\\ ${z[k]:.3f}$, $w={lr.coef_[0][k]:.3f}$"])
     body += [["Linear predictor $\\eta$", dec(eta), f"$w_0={lr.intercept_[0]:.3f}$"], ["Raw risk $\\sigma(\\eta)$", dec(raw), ""],
-             ["Platt-calibrated risk $\\hat q$", dec(cal_risk), f"slope ${a_p:.3f}$, intercept ${b_p:.3f}$"],
-             [f"Certified threshold ($\\alpha={alpha:g}$)".replace("0.", "."), dec(cert.threshold) if cert.threshold is not None else "none", f"$U={cert.upper_risk_bound:.4f}$, $n={cert.accepted}$"],
-             ["Decision", decision, ""], ["Protocol label: $\\hat s_{128}$ / outcome", dec(row.success_probability), "actionable" if bool(row.actionable) else "non-actionable"]]
-    write_tabular(ctx.table("rev_worked_example.tex"), "lrl", ["Step", "Value", "Detail"], body,
+             ["Platt-calibrated risk $\\widehat q$", dec(cal_risk), f"slope ${a_p:.3f}$, intercept ${b_p:.3f}$"],
+             [f"Certified threshold ($\\alpha={alpha_label(alpha)}$)", dec(cert.threshold) if cert.threshold is not None else "none", f"$U={cert.upper_risk_bound:.4f}$, $n={cert.accepted}$"],
+             ["Decision", decision, ""], ["Protocol label: $\\widehat s_{128}$ / outcome", dec(row.success_probability), "actionable" if bool(row.actionable) else "non-actionable"]]
+    write_tabular(ctx.table("rev_worked_example.tex"), r"@{}l@{\hspace{3pt}}r@{\hspace{8pt}}l@{}", ["Step", "Value", "Detail"], body,
                   notes=f"{dataset}, {model}, seed {seed}, {generator}, test candidate {row.instance_id}")
 
 
@@ -103,8 +103,42 @@ def _scm_equation(domain) -> list[str]:
     for j, name in enumerate(names):
         terms = [f"{W[j, k]:+.2f}\\,{var(names[k])}" for k in range(j) if W[j, k] != 0]
         rhs = (f"{b[j]:.2f}" if b[j] else "") + (" " + " ".join(terms) if terms else "")
-        lines.append(f"${var(name)} := {rhs.strip() or '0'} + U_{{{j}}}$, $U_{{{j}}}\\sim\\mathcal N(0,{s[j]:.2f}^2)$")
+        eps = f"\\varepsilon_{{{j + 1}}}"
+        lines.append(f"${var(name)} := {(rhs.strip() + ' + ') if rhs.strip() else ''}{eps}$, ${eps}\\sim\\mathcal N(0,{s[j]:.2f}^2)$")
     return lines
+
+
+# Nonlinear outcome terms g_d of SyntheticDomain.label (domains.py), by mechanism, with the feature indices used there:
+# (numpy function, LaTeX template whose {i} is the name of feature i). protocol_tables checks every term numerically.
+_LABEL_TERMS = {
+    "linear": (lambda X: np.zeros(len(X)), "0"),
+    "interaction": (lambda X: 0.85 * np.tanh(X[:, 2] * X[:, 3]) + 0.45 * X[:, 4] * X[:, 5] - 0.30 * X[:, 1] ** 2,
+                    r"{{0.85\tanh({2}\cdot{3})}}+{{0.45\,{4}\cdot{5}}}-{{0.30\,{1}^2}}"),
+    "threshold": (lambda X: 0.90 * (X[:, 3] > 0.35) - 0.85 * (X[:, 4] > 0.45) + 0.55 * np.tanh(X[:, 2] * X[:, 3]),
+                  r"{{0.90\,\mathbb I[{3}>0.35]}}-{{0.85\,\mathbb I[{4}>0.45]}}+{{0.55\tanh({2}\cdot{3})}}"),
+    "quadratic": (lambda X: 0.70 * X[:, 1] * X[:, 4] - 0.60 * X[:, 3] ** 2 + 0.45 * np.tanh(X[:, 2]),
+                  r"{{0.70\,{1}\cdot{4}}}-{{0.60\,{3}^2}}+{{0.45\tanh({2})}}"),
+    "oscillatory": (lambda X: 0.75 * np.sin(1.2 * X[:, 4]) + 0.65 * X[:, 1] * X[:, 2] - 0.35 * X[:, 2] ** 2,
+                    r"{{0.75\sin(1.2\,{4})}}+{{0.65\,{1}\cdot{2}}}-{{0.35\,{2}^2}}"),
+    "piecewise": (lambda X: 0.95 * ((X[:, 2] > 0) & (X[:, 4] > 0)) - 0.80 * ((X[:, 1] < 0) & (X[:, 5] < 0)) + 0.45 * np.sin(X[:, 3] * X[:, 4]),
+                  r"{{0.95\,\mathbb I[{2}>0\wedge{4}>0]}}-{{0.80\,\mathbb I[{1}<0\wedge{5}<0]}}+{{0.45\sin({3}\cdot{4})}}"),
+}
+
+
+def _domain_label(name: str) -> str:
+    return name.replace("_scm", "").replace("_", " ").capitalize()
+
+
+def _label_mechanism(d, X: np.ndarray) -> str:
+    """beta, beta_0 and g_d of the outcome y = 1[beta^T x + beta_0 + g_d(x) >= 0], verified against d.label on X."""
+    g_fun, g_tex = _LABEL_TERMS[d.target_kind]
+    score = X @ np.asarray(d.target_weights, dtype=float) + d.target_bias + g_fun(X)
+    disagree = (score >= 0.0).astype(int) != d.label(X)
+    if np.any(disagree & (np.abs(score) > 1e-9)):
+        raise AssertionError(f"label mechanism of {d.name} does not reproduce domains.py")
+    names = ["\\mathrm{" + n.replace("_", chr(92) + "_") + "}" for n in d.feature_names]
+    beta = ", ".join(f"{v:.2f}" for v in d.target_weights)
+    return f"{d.target_kind}; $\\beta=({beta})$, $\\beta_0={d.target_bias:.2f}$; $g_d={g_tex.format(*names)}$"
 
 
 def protocol_tables(ctx: Ctx, config_path: Path | None = None) -> None:
@@ -118,44 +152,43 @@ def protocol_tables(ctx: Ctx, config_path: Path | None = None) -> None:
     for name in primary_inference_domains():
         d = get_domain(name)
         eqs = _scm_equation(d)
-        target = f"kind={d.target_kind}; $w=({', '.join(f'{v:.2f}' for v in d.target_weights)})$, bias ${d.target_bias:.2f}$"
-        eq_rows.append([name.replace("_", "\\_"), " \\newline ".join(eqs), target])
+        X, _ = d.sample(20000, np.random.default_rng(12345))
+        eq_rows.append([_domain_label(name), " \\newline ".join(eqs), _label_mechanism(d, X)])
         ctxd = d.context
         for c in ctxd.constraints:
-            cons_rows.append([name.replace("_", "\\_"), c.name.replace("_", "\\_"), "yes" if c.mutable else "no", c.direction, "--" if c.step is None else f"{c.step:g}", f"{c.cost_weight:g}", f"[{c.lower:g}, {c.upper:g}]", f"{ctxd.budget:g}", f"{ctxd.execution_noise_scale:g}"])
-        X, _ = d.sample(20000, np.random.default_rng(12345))
+            cons_rows.append([_domain_label(name), c.name.replace("_", "\\_"), "yes" if c.mutable else "no", c.direction, "--" if c.step is None else f"{c.step:.2f}", f"{c.cost_weight:.2f}", f"[{c.lower:g}, {c.upper:g}]", f"{ctxd.budget:.2f}", f"{ctxd.execution_noise_scale:.2f}"])
         sd = X.std(axis=0)
         for j, c in enumerate(ctxd.constraints):
             if c.mutable:
                 ratios.append(ctxd.execution_noise_scale * (c.upper - c.lower) / sd[j])
     write_tabular(ctx.table("rev_scm_equations.tex"), r"@{}p{2.0cm}@{\hspace{4pt}}p{10.0cm}@{\hspace{4pt}}p{5.3cm}@{}", ["Domain", "Structural equations (topological order)", "Label mechanism"], eq_rows,
                   notes="known SCMs; support [-4.5, 4.5] per feature; factual draws by rejection sampling inside the support; target y=1[score>=0] (domains.py)")
-    write_tabular(ctx.table("rev_constraints.tex"), "@{}lllllllll@{}", ["Domain", "Feature", "Mutable", "Direction", "Step", "Cost $w_j$", "Bounds", "Budget $b$", "Noise $\\kappa$"], cons_rows,
+    write_tabular(ctx.table("rev_constraints.tex"), "@{}llllrrlrr@{}", ["Domain", "Feature", "Mutable", "Direction", "Step", "Cost $w_j$", "Bounds", "Budget $b$", "Noise $\\kappa$"], cons_rows,
                   notes="execution noise s.d. = kappa x (upper - lower)")
     keys.add("ResExecNoiseSdMin", float(min(ratios)), "num2", note="execution-noise s.d. / empirical feature s.d. (mutable SCM features)")
     keys.add("ResExecNoiseSdMax", float(max(ratios)), "num2")
     proxy = [["Feature subset", "first 8 columns in dataset order (Iris: 4); first column immutable, others mutable, direction any, no step, cost weight 1"],
              ["Structural proxy", "linear-Gaussian SCM fitted on predictor-train by least squares in column order (column $j$ regressed on columns $<j$); residual s.d. floor $10^{-3}$"],
-             ["Bounds", "predictor-train min/max padded by $\\max(0.25, 0.05\\,\\mathrm{range})$"],
+             ["Bounds", "predictor-train min/max padded by $\\max(0.25, 0.05\\times\\mathrm{range})$"],
              ["Budget / noise", "budget 1.15; execution-noise scale 0.08"],
-             ["Binary tasks", "Breast Cancer: original target; Wine and Iris: classes 0 vs 1; Diabetes: $y=1[\\text{target}\\ge140]$"],
-             ["Sampling", "all rows used once (no bootstrap), stratified 5-way split; shift = +magnitude x IQR on mutable features of held-out test rows, clipped"]]
-    write_tabular(ctx.table("rev_proxy_protocol.tex"), "lp{11cm}", ["Item", "Real-data stress benchmark procedure (structural proxy, not causal ground truth)"], proxy)
+             ["Binary tasks", "Breast Cancer: original target; Wine and Iris: classes 0 vs.\\ 1; Diabetes: $y=\\mathbb I[\\text{target}\\ge140]$"],
+             ["Sampling", "all rows used once (no bootstrap), stratified 5-way split; shift: $+\\mu\\times\\mathrm{IQR}$ on mutable features of held-out test rows, clipped"]]
+    write_tabular(ctx.table("rev_proxy_protocol.tex"), r"l>{\raggedright\arraybackslash}p{11cm}", ["Item", "Real-data stress benchmark procedure (structural proxy, not causal ground truth)"], proxy)
     gs = exp.get("generator_settings", {})
     bs = exp.get("baseline_settings", {})
-    hyp = [["Predictors", "logistic regression: lbfgs, max\\_iter 3000; random forest: 160 trees, n\\_jobs 1; histogram gradient boosting: sklearn defaults; all with random\\_state = seed"],
-           ["Risk model", "standardized 6 signals; logistic regression, $C=1$ (L2), max\\_iter 3000; label = protocol failure $1-Y_A$"],
+    hyp = [["Predictors", "logistic regression: lbfgs, max\\_iter 3,000; random forest: 160 trees, n\\_jobs 1; histogram gradient boosting: sklearn defaults; all with random\\_state = seed"],
+           ["Risk model", "standardized 6 signals; logistic regression, $C=1$ ($\\ell_2$), max\\_iter 3,000; label = protocol failure $1-Y_A$"],
            ["Calibration", "Platt scaling on the logit of the raw risk, fitted on risk-cal (all generators pooled)"],
            ["Threshold family", f"{exp.get('threshold_grid_points', 5)} risk-cal quantiles of the generator's own scores + release-all ($m\\le{int(exp.get('threshold_grid_points', 5)) + 1}$, duplicates removed)"],
            ["Certificate", f"one-sided Clopper--Pearson, Bonferroni $\\delta/m$, $\\delta={exp.get('confidence_delta', 0.05)}$, min accepted {exp.get('min_gate_accept', 20)}; largest-coverage certified threshold"],
-           ["Protocol label", f"{exp.get('oracle_samples', 128)} executions; $\\hat s\\ge{exp.get('oracle_success_threshold', 0.8)}$, $\\hat v\\ge0.95$, admissible ($L$), within budget ($B$)"],
+           ["Protocol label", f"{exp.get('oracle_samples', 128)} executions; $\\widehat s\\ge{float(exp.get('oracle_success_threshold', 0.8)):.2f}$, $\\widehat v\\ge0.95$, admissible ($L$), within budget ($B$)"],
            ["Evidence", f"IR with {exp.get('robustness_samples', 32)} executions; plausibility $k={exp.get('plausibility_neighbors', 15)}$"],
-           ["Shift (v0.4.0)", f"label {exp.get('shift_oracle_samples', exp.get('oracle_samples', 128))} / IR {exp.get('shift_robustness_samples', exp.get('robustness_samples', 32))} executions (v0.3.4: 64 / 16)"],
-           ["Generators", f"FACE $k$={gs.get('face_neighbors')}; CARE-style {gs.get('care_population')} proposals, {gs.get('care_generations')} rounds; causal oracle {gs.get('causal_oracle_candidates')} cand.; MOEA population {gs.get('moea_population')}, {gs.get('moea_generations')} generations; iCARMA {gs.get('icarma_candidates')} cand., actionable frac.\\ {gs.get('icarma_actionable_fraction')}, pref.\\ $\\sigma$ {gs.get('icarma_preference_sigma')}"],
-           ["Comparators", f"reachable-set max states {bs.get('verification_max_states')}, {bs.get('verification_points_per_feature')} pts/feature; feature responsiveness {bs.get('frs_samples')} samples; ReachML {bs.get('reachml_responsiveness_samples')} samples; execution robustness {bs.get('execution_robustness_samples')}"],
+           ["Shift (v0.4.0)", f"label {exp.get('shift_oracle_samples', exp.get('oracle_samples', 128))} / IR {exp.get('shift_robustness_samples', exp.get('robustness_samples', 32))} executions (original run: 64 / 16)"],
+           ["Generators", f"FACE $k={gs.get('face_neighbors')}$; CARE-style {gs.get('care_population')} proposals, {gs.get('care_generations')} rounds; causal oracle {gs.get('causal_oracle_candidates')} cand.; MOEA population {gs.get('moea_population')}, {gs.get('moea_generations')} generations; iCARMA {gs.get('icarma_candidates')} cand., actionable frac.\\ {gs.get('icarma_actionable_fraction')}, pref.\\ $\\sigma$ {gs.get('icarma_preference_sigma')}"],
+           ["Comparators", f"reachable-set max states {int(bs.get('verification_max_states', 0)):,}, {bs.get('verification_points_per_feature')} pts/feature; feature responsiveness {bs.get('frs_samples')} samples; ReachML {bs.get('reachml_responsiveness_samples')} samples; execution robustness {bs.get('execution_robustness_samples')}"],
            ["Candidate cap", f"first {exp.get('max_recourse_instances_per_split')} predicted-unfavorable instances per role (shuffled stratified split order); one candidate per instance and generator"],
-           ["Seeds", "data: H(seed, domain, 'data'); split: H(seed, domain, 'split'); candidates/oracle/evidence: H(seed, role, generator, index, stage); H = SHA-256-derived 32-bit"],
-           ["Data", f"{exp.get('samples_per_domain')} factual rows per SCM block; split 40/20/15/15/10\\%"]]
+           ["Seeds", "data: H(seed, domain, `data'); split: H(seed, domain, `split'); candidates/oracle/evidence: H(seed, role, generator, index, stage); H~=~SHA-256-derived 32-bit"],
+           ["Data", f"{int(exp.get('samples_per_domain', 0)):,} factual rows per SCM block; split 40/20/15/15/10\\%"]]
     # Single column (\columnwidth = 241.8 pt in ieeeaccess): 1.4 + 6.9 cm + 4 pt = 239.3 pt.
     write_tabular(ctx.table("rev_hyperparameters.tex"), r"@{}p{1.4cm}@{\hspace{4pt}}p{6.9cm}@{}", ["Component", "Setting (code and configs/full.yaml)"], hyp,
                   notes=r"single-column table: fits \columnwidth in \scriptsize")
@@ -164,30 +197,30 @@ def protocol_tables(ctx: Ctx, config_path: Path | None = None) -> None:
     rows = [
         (r"Tables 1 and 4, Figs.~1 and 2; Table S1", "static / conceptual (literature review, TikZ); no code", "none"),
         ("Fig.~3 (protocol diagram, TikZ)", "static / conceptual; mirrors pipeline.py", "none"),
-        ("Table 5", "static: settings of configs/full.yaml", "configs/full.yaml"),
-        (r"Table 2 (94/62/46/30 and $U$)", r"closed form: protocol.py minimum\_zero\_failure\_upper\_bound; analyses\_design.py zero\_failure\_n", r"none (no data)"),
+        (r"Table 2 (94/62/46/30 and $U$; typed in the article)", r"closed form: protocol.py minimum\_zero\_failure\_upper\_bound; analyses\_design.py zero\_failure\_n", r"none (no data)"),
         (r"Table 3 = rev\_worked\_example", r"analyses\_misc.py: worked\_example", r"evidence + labels (credit, logistic, seed 1)"),
-        (r"Table 6 = rev\_generator\_feasibility; Table S2 = rev\_zero\_failure\_grid", r"analyses\_design.py: design", r"actionability\_labels.csv, statistical\_tests.csv"),
+        ("Table 5", "static: settings of configs/full.yaml", "configs/full.yaml"),
+        (r"Table 6 = rev\_generator\_feasibility; Table S2 = rev\_zero\_failure\_grid (closed form)", r"analyses\_design.py: design", r"actionability\_labels.csv (Table S2: none)"),
         (r"Table 7, Tables S11--S12 = rev\_main\_primary, rev\_main\_proxy; Fig.~5 = rev\_budget\_coverage", r"analyses\_main.py: main\_results", r"baseline\_results.csv, actionability\_labels.csv"),
-        (r"Fig.~4 = rev\_risk\_coverage\_primary; Fig.~S1 = rev\_risk\_coverage\_proxy; Table S16 = rev\_matched", r"analyses\_main.py: matched\_coverage", r"candidate\_scores.csv (v0.3.4: risk\_coverage.csv)"),
+        (r"Fig.~4 = rev\_risk\_coverage\_primary; Fig.~S1 = rev\_risk\_coverage\_proxy; Table S16 = rev\_matched", r"analyses\_main.py: matched\_coverage", r"candidate\_scores.csv, labels, baseline\_results.csv"),
         (r"Table 8, Table S14 = rev\_supervised", r"analyses\_v040.py: supervised", r"baseline\_results.csv"),
         (r"Table 9, Table S15 = rev\_stats", r"inference.py; analyses\_main.py: statistics\_keys", r"baseline\_results.csv, statistical\_tests*.csv"),
         (r"Table 10 = rev\_stage\_decomposition", r"analyses\_design.py: stage\_decomposition", r"evidence + labels + scores"),
-        (r"Table 11 = rev\_overlap; Table S17 = rev\_joint\_ablation", r"analyses\_design.py: overlap", r"actionability\_evidence.csv + labels"),
-        (r"Fig.~6, Table S26 = rev\_gatecal\_scaling", r"analyses\_v040.py: gatecal\_scaling", r"gatecal\_scaling\_results.csv"),
+        (r"Table 11 = rev\_overlap; Table S17 = rev\_joint\_ablation", r"analyses\_design.py: overlap", r"evidence + labels; ablation\_results.csv"),
+        (r"Fig.~6, Table S26 = rev\_gatecal\_scaling", r"analyses\_v040.py: gatecal\_scaling", r"gatecal\_scaling\_results.csv (gate-calibration run)"),
         (r"Tables 12--15, Tables S4, S5, S7, S10 = rev\_scm\_equations, rev\_constraints, rev\_hyperparameters, rev\_crosswalk; Table S6 = rev\_proxy\_protocol",
-         r"analyses\_misc.py: protocol\_tables", r"domains.py, evidence.py, configs/full.yaml (code, no results)"),
-        (r"Table S19 = rev\_shift; Table S20 = rev\_calibration", r"analyses\_main.py: calibration\_shift\_keys", r"risk\_predictions.csv, candidate\_scores.csv, shift\_results.csv"),
+         r"analyses\_misc.py: protocol\_tables", r"domains.py, configs/full.yaml (code, no results)"),
+        (r"Table S19 = rev\_shift; Table S20 = rev\_calibration", r"analyses\_main.py: calibration\_shift\_keys", r"risk\_predictions.csv, candidate\_scores.csv, shift\_results.csv, baseline\_results.csv"),
         (r"Table S13 = rev\_ci; Figs.~S2--S3 = rev\_heterogeneity\_generator, rev\_distribution\_aurc", r"analyses\_main.py: heterogeneity", r"baseline\_results.csv"),
         (r"Table S29 = rev\_heterogeneity\_aurc", r"analyses\_main.py: heterogeneity\_aurc", r"baseline\_results.csv"),
-        (r"Table S18 = rev\_logo", r"cross\_generator.py; analyses\_main.py: logo", r"cross\_generator\_results.csv"),
-        (r"Table S21 = rev\_runtime", r"analyses\_main.py: runtime", r"runtime\_metrics.csv"),
+        (r"Table S18 = rev\_logo", r"cross\_generator.py; analyses\_main.py: logo", r"cross\_generator\_results.csv, baseline\_results.csv"),
+        (r"Table S21 = rev\_runtime", r"analyses\_main.py: runtime", r"runtime\_metrics.csv, actionability\_labels.csv"),
         (r"Table S22 = rev\_label\_stability", r"analyses\_design.py: label\_stability", r"labels + SAA scores"),
         (r"Tables S24, S25, S30 = rev\_sens\_oracle, rev\_sens\_cert, rev\_sens\_family\_size", r"analyses\_design.py: sensitivity, family\_size\_sensitivity", r"evidence + labels + scores"),
-        (r"Tables S3, S28 = rev\_iid, rev\_dependence", r"analyses\_design.py: iid, dependence", r"candidate\_recourses.csv, labels, scores"),
-        (r"Tables S8, S9 = rev\_reachml\_aggregation, rev\_reachml\_by\_nfeatures", r"analyses\_v040.py: reachml\_aggregation", r"reachml\_responsiveness.csv, candidate\_scores.csv"),
-        (r"Table S23 = rev\_mc\_stability", r"mc\_study.py; analyses\_v040.py: mc\_stability", r"mc\_agreement.csv, mc\_certification.csv"),
-        (r"Table S27 = rev\_patch\_prepost", r"analyses\_misc.py: patch\_prepost, patch\_branch\_check", r"results/full vs results/full\_v040"),
+        (r"Tables S3, S28 = rev\_iid, rev\_dependence", r"analyses\_design.py: iid, dependence", r"candidate\_recourses.csv, labels, scores, baseline"),
+        (r"Tables S8, S9 = rev\_reachml\_aggregation, rev\_reachml\_by\_nfeatures", r"analyses\_v040.py: reachml\_aggregation", r"reachml\_responsiveness.csv, candidate\_scores.csv, baseline\_results.csv"),
+        (r"Table S23 = rev\_mc\_stability (Monte Carlo run)", r"mc\_study.py; analyses\_v040.py: mc\_stability", r"mc\_agreement.csv, mc\_certification.csv"),
+        (r"Table S27 = rev\_patch\_prepost", r"analyses\_misc.py: patch\_prepost, patch\_branch\_check", r"results/full (archived) vs.\ results/full\_v040"),
         (r"every number in the text = generated/values.tex", r"scripts/build\_paper\_artifacts.py", r"analysis folder: keys/, tables/, figures/"),
     ]
     cross = [[a_, b_, c_] for a_, b_, c_ in rows]
@@ -291,5 +324,5 @@ def patch_prepost(ctx: Ctx, old_root: Path) -> None:
                 continue
             body.append([r.arm, method_label(r.method) if r.method != "no_gate" else "No gate", integer(r.families), pct(r.max_absdiff_coverage),
                          dec(r.max_absdiff_aurc), integer(r.n_diff_coverage), integer(r.n_diff_threshold)])
-    write_tabular(ctx.table("rev_patch_prepost.tex"), "@{}llrrrrr@{}", ["Arm", "Method", "Families", r"max$|\Delta|$ cov.", r"max$|\Delta|$ AURC", r"$n_{\neq}$ cov.", r"$n_{\neq}$ thr."], body,
+    write_tabular(ctx.table("rev_patch_prepost.tex"), "@{}llrrrrr@{}", ["Arm", "Method", "Family--budget pairs", r"max$|\Delta|$ cov.", r"max$|\Delta|$ AURC", r"$n_{\neq}$ cov.", r"$n_{\neq}$ thr."], body,
                   notes="pre-patch = 630 blocks (6 SCM + Breast Cancer); control = 270 post-patch blocks (Wine, Iris, Diabetes); archived v0.3.4 vs v0.4.0, all alphas")

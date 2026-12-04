@@ -28,6 +28,12 @@ def integer(v) -> str:
 COLSEP = r"@{\hspace{3pt}}"
 
 
+def alpha_label(a: float) -> str:
+    """Risk budget as printed in tables (IEEE style, leading zero, at least two decimals): 0.05, 0.075, 0.10, 0.15."""
+    s = f"{float(a):.3f}".rstrip("0")
+    return s + "0" * max(0, 4 - len(s))
+
+
 def normalize_colspec(colspec: str) -> str:
     """Compact, layout-safe column specification.
 

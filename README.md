@@ -109,7 +109,7 @@ The scientific FULL protocol uses **30 independent seeds**, three predictive mod
 
 ## Output location and artifacts
 
-`output.root` in the selected YAML is the single root for experiment outputs. The publication FULL defaults to `results/full`. You may override it without editing YAML:
+`output.root` in the selected YAML is the single root for experiment outputs. The publication FULL (`configs/full.yaml`) defaults to `results/full_v040`; `results/full` holds the archived original v0.3.4 run, which the `--profile full` analyses also read for the block-by-block comparison (Table S27). You may override it without editing YAML:
 
 ```bash
 python -m saa_xai run --config configs/full.yaml --output-root /path/to/my-results

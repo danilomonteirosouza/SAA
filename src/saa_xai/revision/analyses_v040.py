@@ -11,7 +11,7 @@ import pandas as pd
 from ..metrics import actionability_aurc
 from .common import COLORS, MUTED, Ctx, cluster_bootstrap_macro, macro_value, save_figure, setup_matplotlib
 from .data import ALPHAS, ORIGINAL_COMPARATORS, PRIMARY, RunData, method_label, scope_of
-from .tables import dec, integer, pct, write_tabular
+from .tables import alpha_label, dec, integer, pct, write_tabular
 
 REACH = "reachml_responsiveness_official"
 AGG = ("max", "mean", "min", "wmean", "noisyor", "product")
@@ -60,7 +60,7 @@ def supervised(ctx: Ctx) -> bool:
     keys.add("ResAurcSaaMinusSupReach", m_aurc(f"sup__{REACH}") - m_aurc("SAA"), "dec4")
     ctx.save_keys(keys)
     body = [[method_label(r.comparator), dec(r.aurc_unsup), dec(r.aurc_sup), pct(r.cov15_unsup), pct(r.cov15_sup), pct(r.cov05_sup)] for r in t.itertuples()]
-    write_tabular(ctx.table("rev_supervised.tex"), "lrrrrr", ["Comparator score", "AURC", "AURC sup.", r"Cov.\ $.15$", r"Sup.\ $.15$", r"Sup.\ $.05$"], body,
+    write_tabular(ctx.table("rev_supervised.tex"), "lrrrrr", ["Comparator score", "AURC", "AURC sup.", r"Cov.\ $0.15$", r"Sup.\ $0.15$", r"Sup.\ $0.05$"], body,
                   midrules_after=[len(ORIGINAL_COMPARATORS) - 1], notes="known-SCM macro; sup. = same SAA pipeline with the comparator score(s) as covariates")
     return True
 
@@ -114,10 +114,10 @@ def reachml_aggregation(ctx: Ctx) -> bool:
         if g.empty:
             continue
         body.append([stratum, pct(share.get(stratum, 0.0)), pct(macro_value(g, "failure_rate"))] + [dec(macro_value(g, f"aurc_{a}")) for a in ("max", "mean", "min", "noisyor")] + [dec(macro_value(g, "aurc_SAA"))])
-    write_tabular(ctx.table("rev_reachml_by_nfeatures.tex"), "lrrrrrrr", ["$|C|$", "\\% cand.", "Fail.", "max", "mean", "min", "noisy-or", "SAA"], body,
+    write_tabular(ctx.table("rev_reachml_by_nfeatures.tex"), "lrrrrrrr", ["$|C|$", "\\% cand.", "Fail.", "max", "mean", "min", "noisy-or", "SAA-XAI"], body,
                   notes="known-SCM test candidates stratified by number of directly changed features; AURC within stratum, macro")
     body = [[agg if agg != "noisyor" else "noisy-or", dec(r.aurc), pct(r.cov15), dec(r.sup_aurc), pct(r.sup_cov15)] for agg, r in zip(AGG, t.itertuples())]
-    write_tabular(ctx.table("rev_reachml_aggregation.tex"), "lrrrr", ["Aggregation", "AURC", r"Cov.\ $.15$", "Sup.\\ AURC", r"Sup.\ cov.\ $.15$"], body,
+    write_tabular(ctx.table("rev_reachml_aggregation.tex"), "lrrrr", ["Aggregation", "AURC", r"Cov.\ $0.15$", "Sup.\\ AURC", r"Sup.\ cov.\ $0.15$"], body,
                   notes="score = 1 - agg(r_j : j in changed features); 1 if none; known-SCM macro")
     return True
 
@@ -154,12 +154,13 @@ def gatecal_scaling(ctx: Ctx, scaling_root: Path) -> bool:
     body = []
     for a in ALPHAS:
         for cap in sorted(t.gate_cal_cap.unique()):
-            body.append([f"{a:g}".replace("0.", "."), integer(cap), pct(v("SAA", cap, a)), pct(v(REACH, cap, a)), pct(v(f"sup__{REACH}", cap, a)), pct(v("SAA", cap, a, "narr"))])
-    write_tabular(ctx.table("rev_gatecal_scaling.tex"), "lrrrrr", [r"$\alpha$", "Gate-cal $n$", "SAA", "ReachML", "Sup.\\ ReachML", "SAA NARR"], body,
+            body.append([alpha_label(a), integer(cap), pct(v("SAA", cap, a)), pct(v(REACH, cap, a)), pct(v(f"sup__{REACH}", cap, a)), pct(v("SAA", cap, a, "narr"))])
+    write_tabular(ctx.table("rev_gatecal_scaling.tex"), "lrrrrr", [r"$\alpha$", "Gate-cal.\\ instances", "SAA-XAI", "ReachML-based", "Sup.\\ ReachML-based", "SAA-XAI NARR"], body,
                   notes="exploratory; known-SCM macro test coverage (%); only the gate-cal cap varies (nested prefixes of one gate-cal pool)")
     plt = setup_matplotlib()
-    fig, axes = plt.subplots(1, 2, figsize=(3.5, 1.9), sharey=False)
-    palette = {"SAA": (COLORS["SAA"], "SAA-XAI", "o"), REACH: (COLORS[REACH], "ReachML", "s"), f"sup__{REACH}": (COLORS[f"sup__{REACH}"], "Sup. ReachML", "^")}
+    fig, axes = plt.subplots(1, 2, figsize=(3.36, 1.9), sharey=False, layout="constrained")
+    palette = {"SAA": (COLORS["SAA"], method_label("SAA"), "o"), REACH: (COLORS[REACH], method_label(REACH), "s"),
+               f"sup__{REACH}": (COLORS[f"sup__{REACH}"], method_label(f"sup__{REACH}"), "^")}
     caps = sorted(t.gate_cal_cap.unique())
     dodge = 0.045 * (max(caps) - min(caps) if len(caps) > 1 else 1.0)  # horizontal offset between methods, so that equal values stay visible
     for ax, a in zip(axes, (0.05, 0.15)):
@@ -169,15 +170,14 @@ def gatecal_scaling(ctx: Ctx, scaling_root: Path) -> bool:
                 continue
             ax.errorbar(s.gate_cal_cap + (k - 1) * dodge, 100 * s.coverage, yerr=[100 * (s.coverage - s.ci_low).clip(lower=0), 100 * (s.ci_high - s.coverage).clip(lower=0)],
                         marker=marker, ms=3, capsize=1.5, lw=1.2, color=color, label=label, ls="--" if m == f"sup__{REACH}" else "-")
-        ax.set_title(f"α = {a:g}")
+        ax.set_title(rf"$\alpha = {alpha_label(a)}$")
         ax.set_xticks(caps)
         ax.margins(y=0.06)  # small margin below zero, so that markers at zero coverage are drawn in full
         ax.grid(axis="y")
     axes[0].set_ylabel("Macro test coverage (%)")
-    fig.supxlabel("Gate-cal candidates per generator family (n)", fontsize=7.5)
+    fig.supxlabel("Gate-calibration instances per generator", fontsize=7.5)
     h, l = axes[0].get_legend_handles_labels()
-    fig.legend(h, l, loc="upper center", ncol=3, bbox_to_anchor=(0.5, 1.08))
-    fig.tight_layout()
+    fig.legend(h, l, loc="outside upper center", ncol=2)
     save_figure(fig, ctx.figure("rev_gatecal_scaling.pdf"))
     plt.close(fig)
     return True
@@ -214,13 +214,13 @@ def mc_stability(ctx: Ctx, mc_root: Path) -> bool:
     keys.add("ResCovNoiseHalfAlphaFifteen", cv("noise_x0.5", .15), "pct3")
     keys.add("ResCovNoiseOneHalfAlphaFifteen", cv("noise_x1.5", .15), "pct3")
     ctx.save_keys(keys)
-    labels = {"base_128": "Base (128 runs, IR 32)", "oracle_512": "Oracle 512 runs", "oracle_1024": "Oracle 1024 runs", "ir_128": "IR 128 runs",
+    labels = {"base_128": "Base (128 label, 32 IR executions)", "oracle_512": "512 label executions", "oracle_1024": "1,024 label executions", "ir_128": "128 IR executions",
               "noise_x0.5": "Execution noise $\\times0.5$", "noise_x1.5": "Execution noise $\\times1.5$"}
     body = []
     for v, lab in labels.items():
         if not (ag.variant == v).any():
             continue
         body.append([lab, pct(get(v, "agreement")), dec(get(v, "kappa")), pct(get(v, "failure_rate")), pct(cv(v, .05)), pct(cv(v, .15)), pct(cv(v, .15, "narr"))])
-    write_tabular(ctx.table("rev_mc_stability.tex"), "lrrrrrr", ["Variant", "Agree.", r"$\kappa$", "Fail.", r"Cov.\ $.05$", r"Cov.\ $.15$", r"NARR $.15$"], body,
-                  notes="stratified subsample of known-SCM blocks; agreement/kappa vs the 128-run protocol label; full pipeline refitted per variant")
+    write_tabular(ctx.table("rev_mc_stability.tex"), "lrrrrrr", ["Variant", "Agree.", r"Cohen's $\kappa$", "Fail.", r"Cov.\ $0.05$", r"Cov.\ $0.15$", r"NARR $0.15$"], body,
+                  notes="stratified subsample of known-SCM blocks; agreement/kappa vs the 128-execution protocol label; Fail. = failure rate of all roles pooled; full pipeline refitted per variant")
     return True

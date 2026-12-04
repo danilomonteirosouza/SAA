@@ -26,7 +26,7 @@ GENERATOR_SHORT = {
 GENERATOR_LABEL = {
     "care_reference": "CARE-style", "individualized_causal_oracle": "Causal oracle",
     "icarma_objective_reproduction_2026": "iCARMA repr.", "causal_moea_reference": "Causal MOEA",
-    "face_reference": "FACE-style", "nearest_positive": "Nearest positive",
+    "face_reference": "FACE-style", "nearest_positive": "Nearest-positive",
 }
 METHOD_LABEL = {
     "SAA": "SAA-XAI", "reachml_responsiveness_official": "ReachML-based resp.",

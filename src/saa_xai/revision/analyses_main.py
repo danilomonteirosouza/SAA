@@ -12,7 +12,7 @@ from ..inference import posthoc_families
 from ..metrics import risk_coverage_curve
 from .common import COLORS, MUTED, Ctx, cluster_bootstrap_macro, family_test_counts, macro_value, save_figure, setup_matplotlib
 from .data import ALPHAS, GENERATOR_LABEL, GENERATOR_SHORT, ORIGINAL_COMPARATORS, PRIMARY, method_label, scope_of
-from .tables import dec, integer, pct, write_tabular
+from .tables import alpha_label, dec, integer, pct, write_tabular
 
 REACH = "reachml_responsiveness_official"
 ALPHA_NAME = {0.05: "AlphaFive", 0.075: "AlphaSevenHalf", 0.1: "AlphaTen", 0.15: "AlphaFifteen"}
@@ -113,7 +113,8 @@ def main_results(ctx: Ctx) -> None:
             if len(r):
                 r = r.iloc[0]
                 body.append([method_label(method) + ", wtd.", "--", pct(r["coverage_weighted_0.05"]), pct(r["coverage_weighted_0.15"]), "--", pct(r["narr_weighted_0.15"])])
-        write_tabular(ctx.table(fname), "lrrrrr", ["Method", "AURC", r"Cov.\ $.05$", r"Cov.\ $.15$", r"Useful $.15$", r"NARR $.15$"], body,
+        write_tabular(ctx.table(fname), r"@{}l@{\hspace{2.8pt}}r@{\hspace{2.8pt}}r@{\hspace{2.8pt}}r@{\hspace{2.8pt}}r@{\hspace{2.8pt}}r@{}",
+                      ["Method", "AURC", r"Cov.\ $0.05$", r"Cov.\ $0.15$", r"Useful $0.15$", r"NARR $0.15$"], body,
                       midrules_after=[len(body) - 3], notes=f"{scope}: macro over domains (%), last two rows candidate-weighted (pooled)")
     ctx.save_keys(keys)
     _budget_figure(ctx, base)
@@ -136,7 +137,7 @@ def _budget_figure(ctx: Ctx, base: pd.DataFrame) -> None:
             dx = 0.0025 * (2 * k - 1)  # small horizontal offset between methods, so that equal values (e.g., zero coverage) stay visible
             ax.errorbar(arr[:, 0] + dx, 100 * arr[:, 1], yerr=[100 * (arr[:, 1] - arr[:, 2]), 100 * (arr[:, 3] - arr[:, 1])],
                         marker=marker, ms=3.5, capsize=1.5, lw=1.2, color=COLORS.get(method, MUTED), label=method_label(method))
-        ax.set_title("Known-SCM (6)" if scope == "Primary" else "Real-data proxy (4)")
+        ax.set_title("Primary SCM domains (6)" if scope == "Primary" else "Proxy domains (4)")
         ax.set_xlabel(r"Risk budget $\alpha$")
         ax.set_xticks(list(ALPHAS)); ax.set_xticklabels([".05", ".075", ".10", ".15"])
         ax.grid(axis="y")
@@ -204,8 +205,8 @@ def statistics_keys(ctx: Ctx) -> None:
     keys.add("ResPosthocSupFamilySize", int(fam.get("posthoc_supervised", 0)), "int")
     ctx.save_keys(keys)
     # Table: confirmatory + key contrasts, original and post hoc Holm.
-    body = [[r"Coverage $.05$ vs.\ ReachML (confirmatory)", "--", integer(conf.n_blocks), integer(conf.n_nonzero), f"{int(conf.wins)}/{int(conf.losses)}/{int(conf.ties)}", dec(conf.mean_delta), dec(conf.p_value), "--"]]
-    for label, alpha, metric in (("AURC vs.\\ ReachML", a_min, "aurc"), (r"Coverage $.15$ vs.\ ReachML", top, "coverage"), (r"Useful cov.\ $.15$ vs.\ ReachML", top, "useful_coverage")):
+    body = [[r"Coverage $0.05$ vs.\ ReachML (confirmatory)", "--", integer(conf.n_blocks), integer(conf.n_nonzero), f"{int(conf.wins)}/{int(conf.losses)}/{int(conf.ties)}", dec(conf.mean_delta), dec(conf.p_value), "--"]]
+    for label, alpha, metric in (("AURC vs.\\ ReachML", a_min, "aurc"), (r"Coverage $0.15$ vs.\ ReachML", top, "coverage"), (r"Useful cov.\ $0.15$ vs.\ ReachML", top, "useful_coverage")):
         o = orow(alpha, metric); p = prow("posthoc_reduced_vs_primary", alpha, metric); w = prow("posthoc_wide_vs_primary", alpha, metric)
         if o is None:
             continue
@@ -259,16 +260,18 @@ def calibration_shift_keys(ctx: Ctx) -> None:
             m = s[np.isclose(s.shift_magnitude, mag)]
             keys.add(f"ResShiftCov{name}AlphaFifteen", macro_value(m, "coverage"), "pct3")
             keys.add(f"ResShiftNarr{name}AlphaFifteen", macro_value(m, "narr"), "pct3")
-    # rev_shift: in-distribution vs shifted operating point of the frozen SAA rule (known-SCM, alpha=.15).
+    # rev_shift: in-distribution vs shifted operating point of the frozen SAA rule (alpha=.15), primary SCM and proxy domains.
     base = run.baseline
-    idb = base[(base.method == "SAA") & base.dataset.isin(PRIMARY) & np.isclose(base.alpha, 0.15)]
-    body = [["In distribution", pct(macro_value(idb, "coverage")), pct(macro_value(idb, "narr")), pct(macro_value(idb, "useful_coverage"))]]
-    if not shift.empty:
-        for mag in sorted(shift.shift_magnitude.unique()):
-            m = shift[(shift.method == "SAA") & shift.dataset.isin(PRIMARY) & np.isclose(shift.alpha, 0.15) & np.isclose(shift.shift_magnitude, mag)]
-            body.append([f"Shift {mag:g}", pct(macro_value(m, "coverage")), pct(macro_value(m, "narr")), pct(macro_value(m, "useful_coverage"))])
-    write_tabular(ctx.table("rev_shift.tex"), "lrrr", ["Shift magnitude", r"Cov.\ $.15$", r"NARR $.15$", r"Useful cov.\ $.15$"], body,
-                  notes="known-SCM macro (%), SAA-XAI; in-distribution certificate applied to shifted candidates (no transfer guarantee)")
+    body = []
+    for scope_label, primary in (("Primary SCM", True), ("Proxy", False)):
+        idb = base[(base.method == "SAA") & (base.dataset.isin(PRIMARY) == primary) & np.isclose(base.alpha, 0.15)]
+        body.append([scope_label, "In distribution", pct(macro_value(idb, "coverage")), pct(macro_value(idb, "narr")), pct(macro_value(idb, "useful_coverage"))])
+        if not shift.empty:
+            for mag in sorted(shift.shift_magnitude.unique()):
+                m = shift[(shift.method == "SAA") & (shift.dataset.isin(PRIMARY) == primary) & np.isclose(shift.alpha, 0.15) & np.isclose(shift.shift_magnitude, mag)]
+                body.append(["", f"Shift {mag:.2f}", pct(macro_value(m, "coverage")), pct(macro_value(m, "narr")), pct(macro_value(m, "useful_coverage"))])
+    write_tabular(ctx.table("rev_shift.tex"), "llrrr", ["Domains", "Shift magnitude", r"Cov.\ $0.15$", r"NARR $0.15$", r"Useful cov.\ $0.15$"], body,
+                  midrules_after=[len(body) // 2 - 1], notes="macro (%), SAA-XAI; in-distribution certificate applied to shifted candidates (no transfer guarantee)")
     # rev_calibration: fit-stage (risk-cal) vs out-of-sample (test) calibration and test ROC-AUC per domain.
     rows_cal = []
     domains = [d for d in PRIMARY if d in set(fit.dataset)] + sorted(d for d in set(fit.dataset) if d not in PRIMARY)
@@ -279,7 +282,7 @@ def calibration_shift_keys(ctx: Ctx) -> None:
     for scope in ("Primary", "Proxy"):
         f = fit[fit.scope == scope]; t = tc[tc.dataset.map(scope_of) == scope]; a = auc[auc.dataset.map(scope_of) == scope]
         if len(f):
-            rows_cal.append([("Known-SCM macro" if scope == "Primary" else "Proxy macro"), dec(macro_value(f, "risk_cal_brier")), dec(macro_value(f, "risk_cal_ece")),
+            rows_cal.append([("Primary SCM macro" if scope == "Primary" else "Proxy macro"), dec(macro_value(f, "risk_cal_brier")), dec(macro_value(f, "risk_cal_ece")),
                              dec(macro_value(t, "brier_test")), dec(macro_value(t, "ece_test")), dec(a.roc_auc.mean())])
     write_tabular(ctx.table("rev_calibration.tex"), "lrrrrr", ["Domain", "Brier fit", "ECE fit", "Brier test", "ECE test", "ROC-AUC"], rows_cal,
                   midrules_after=[len(domains) - 1], notes="fit = risk-cal (Platt fitted there); test = held-out final test; * = real-data proxy benchmark")
@@ -321,7 +324,7 @@ def logo(ctx: Ctx) -> None:
     keys.add("ResLogoCovProxyAlphaFifteen", macro_value(_alpha(cg[cg.scope == "Proxy"], .15), "coverage"), "pct3")
     ctx.save_keys(keys)
     body = [[GENERATOR_LABEL.get(r.held_out_generator, r.held_out_generator), pct(r._2), pct(r._3), pct(r._4), pct(r._5)] for r in t.itertuples()]
-    write_tabular(ctx.table("rev_logo.tex"), "lrrrr", ["Held-out generator", r"Cov.\ $.10$", r"Cov.\ $.15$", r"NARR $.15$", r"ID cov.\ $.15$"], body,
+    write_tabular(ctx.table("rev_logo.tex"), "lrrrr", ["Held-out generator", r"Cov.\ $0.10$", r"Cov.\ $0.15$", r"NARR $0.15$", r"ID cov.\ $0.15$"], body,
                   notes="Known-SCM macro (%); transfer_mode=" + "|".join(mode))
 
 
@@ -349,7 +352,7 @@ def runtime(ctx: Ctx) -> None:
     agg = rt.groupby(["group", "model"]).agg(median_s=("seconds", "median"), total_h=("seconds", lambda s: s.sum() / 3600), cand=("n_candidates", "sum"), **{c: (c, "sum") for c in stage_cols}).reset_index()
     agg["ms_per_candidate"] = 1000 * agg.total_h * 3600 / agg.cand
     agg.to_csv(ctx.csv("runtime_summary.csv"), index=False)
-    body = [[("Known-SCM" if r.group == "Primary" else "Proxy"), r.model.replace("_", " "), f"{r.median_s:.1f}", f"{r.total_h:.1f}", f"{r.ms_per_candidate:.1f}"] for r in agg.itertuples()]
+    body = [[("Primary SCM" if r.group == "Primary" else "Proxy"), r.model.replace("_", " "), f"{r.median_s:.1f}", f"{r.total_h:.1f}", f"{r.ms_per_candidate:.1f}"] for r in agg.itertuples()]
     write_tabular(ctx.table("rev_runtime.tex"), "llrrr", ["Domains", "Predictor", "Median s/block", "Total h", "ms/cand."], body,
                   notes="sequential block wall-clock; candidates = generated recourses in the four non-training roles")
 
@@ -425,7 +428,7 @@ def heterogeneity(ctx: Ctx) -> None:
     body = []
     labels = {"aurc": "AURC", "coverage": "Cov.", "useful_coverage": "Useful cov.", "narr": "NARR", "threshold": "Sel.\\ threshold", "released": "Released $n$"}
     for metric, a in metrics:
-        row = [labels[metric] + ("" if a is None else f" ${a:g}$".replace("0.", "."))]
+        row = [labels[metric] + ("" if a is None else f" ${alpha_label(a)}$")]
         for method in ("SAA", REACH):
             p, lo, hi = civ(method, metric, a, "mean"), civ(method, metric, a, "ci_low"), civ(method, metric, a, "ci_high")
             if metric in ("aurc", "threshold"):
@@ -435,7 +438,7 @@ def heterogeneity(ctx: Ctx) -> None:
             else:
                 row.append(f"{pct(p)} [{pct(lo)}, {pct(hi)}]")
         body.append(row)
-    write_tabular(ctx.table("rev_ci.tex"), "lll", ["Metric (known-SCM)", "SAA-XAI mean [95\\% CI]", "ReachML mean [95\\% CI]"], body,
+    write_tabular(ctx.table("rev_ci.tex"), "lll", ["Metric (primary SCM)", "SAA-XAI mean [95\\% CI]", "ReachML mean [95\\% CI]"], body,
                   notes="macro over 6 SCM domains; percentile CI from resampling seeds within domain; % for coverage/NARR; threshold/released over units with release")
     _generator_figure(ctx, byf)
     _aurc_distribution_figure(ctx, base)
@@ -446,7 +449,7 @@ def _generator_figure(ctx: Ctx, byf: pd.DataFrame) -> None:
     g = byf[byf.dimension == "generator"]
     order = ["care_reference", "individualized_causal_oracle", "icarma_objective_reproduction_2026", "causal_moea_reference", "face_reference", "nearest_positive"]
     order = [o for o in order if o in set(g.level)]
-    fig, axes = plt.subplots(1, 2, figsize=(3.5, 2.3), sharey=True)
+    fig, axes = plt.subplots(1, 2, figsize=(3.5, 2.3), sharey=True, layout="constrained")
     for ax, scope in zip(axes, ("Primary", "Proxy")):
         for k, method in enumerate(("SAA", REACH)):
             sub = g[(g.scope == scope) & (g.method == method)].set_index("level").reindex(order)
@@ -454,13 +457,12 @@ def _generator_figure(ctx: Ctx, byf: pd.DataFrame) -> None:
             ax.errorbar(100 * sub.coverage, y, xerr=[100 * (sub.coverage - sub.ci_low).clip(lower=0), 100 * (sub.ci_high - sub.coverage).clip(lower=0)],
                         fmt="o" if k == 0 else "s", ms=3, capsize=1.2, lw=1.0, color=COLORS[method], label=method_label(method))
         ax.grid(axis="x")
-        ax.set_title("Known-SCM" if scope == "Primary" else "Real-data proxy")
+        ax.set_title("Primary SCM domains" if scope == "Primary" else "Proxy domains")
     axes[0].set_yticks(np.arange(len(order))); axes[0].set_yticklabels([GENERATOR_LABEL[o] for o in order])
     axes[0].invert_yaxis()  # shared y axis: invert once
-    fig.supxlabel("Macro test coverage at α = 0.15 (%), 95% CI", fontsize=7.5)
+    fig.supxlabel(r"Macro test coverage (%) at $\alpha = 0.15$, 95% CI", fontsize=7.5)
     h, l = axes[0].get_legend_handles_labels()
-    fig.legend(h, l, loc="upper center", ncol=2, bbox_to_anchor=(0.55, 1.08))
-    fig.tight_layout()
+    fig.legend(h, l, loc="outside upper center", ncol=2)
     save_figure(fig, ctx.figure("rev_heterogeneity_generator.pdf"))
     plt.close(fig)
 
@@ -478,7 +480,7 @@ def _aurc_distribution_figure(ctx: Ctx, base: pd.DataFrame) -> None:
             if vals.size == 0:
                 continue
             p = i + (-0.18 if k == 0 else 0.18)
-            bp = ax.boxplot(vals, positions=[p], widths=0.3, orientation="horizontal", patch_artist=True, showfliers=False,
+            bp = ax.boxplot(vals, positions=[p], widths=0.3, orientation="horizontal", patch_artist=True, showfliers=False, whis=(0, 100),
                             medianprops={"color": "#ffffff", "lw": 1.0}, whiskerprops={"color": COLORS[m], "lw": 0.8}, capprops={"color": COLORS[m], "lw": 0.8})
             for patch in bp["boxes"]:
                 patch.set_facecolor(COLORS[m]); patch.set_edgecolor(COLORS[m])
@@ -488,7 +490,7 @@ def _aurc_distribution_figure(ctx: Ctx, base: pd.DataFrame) -> None:
     ax.invert_yaxis(); ax.grid(axis="x")
     ax.set_xlabel("AURC per seed (lower is better)")
     from matplotlib.patches import Patch
-    ax.legend(handles=[Patch(color=COLORS["SAA"], label="SAA-XAI"), Patch(color=COLORS[REACH], label="ReachML-based")], loc="lower center", bbox_to_anchor=(0.5, 1.0), ncol=2)
+    ax.legend(handles=[Patch(color=COLORS["SAA"], label="SAA-XAI"), Patch(color=COLORS[REACH], label="ReachML-based resp.")], loc="lower center", bbox_to_anchor=(0.5, 1.0), ncol=2)
     fig.tight_layout()
     save_figure(fig, ctx.figure("rev_distribution_aurc.pdf"))
     plt.close(fig)
@@ -605,19 +607,18 @@ def matched_coverage(ctx: Ctx) -> None:
     ctx.save_keys(keys)
     plt = setup_matplotlib()
     for scope, fname in (("Primary", "rev_risk_coverage_primary.pdf"), ("Proxy", "rev_risk_coverage_proxy.pdf")):
-        fig, ax = plt.subplots(figsize=(3.5, 2.3))
+        fig, ax = plt.subplots(figsize=(3.5, 2.15))
         palette = {"SAA": COLORS["SAA"], REACH: COLORS[REACH], f"sup__{REACH}": COLORS[f"sup__{REACH}"], "predictive_uncertainty": COLORS["predictive_uncertainty"]}
         for m in [x for x in palette if x in set(agg.method)]:
             s2 = agg[(agg.scope == scope) & (agg.method == m) & (agg.coverage > 0)].sort_values("coverage")  # risk undefined at zero coverage
             if s2.empty:
                 continue
             # the supervised ReachML curve nearly coincides with the unsupervised one: dashed, so that both stay visible
-            dash = {"linestyle": (0, (3, 2))} if m == f"sup__{REACH}" else {}
+            dash = {"linestyle": (0, (3, 2))} if m == f"sup__{REACH}" else ({"linestyle": (0, (5, 1.5, 1, 1.5))} if m == "predictive_uncertainty" else {})
             ax.step(100 * s2.coverage, 100 * s2.risk, where="post", color=palette[m], label=method_label(m), lw=1.4, **dash)
             ax.fill_between(100 * s2.coverage, 100 * s2.ci_low, 100 * s2.ci_high, step="post", color=palette[m], alpha=0.15, lw=0)
         ax.set_xlabel("Test coverage (%)"); ax.set_ylabel("NARR (%)")
         ax.set_xlim(0, 100); ax.set_ylim(0, 100); ax.grid(True)
-        ax.set_title(("Known-SCM domains (6)" if scope == "Primary" else "Real-data proxy benchmarks (4)") + ", macro")
         ax.legend(loc="lower right")
         fig.tight_layout()
         save_figure(fig, ctx.figure(fname))
@@ -679,6 +680,6 @@ def heterogeneity_aurc(ctx: Ctx) -> None:
                          f"{dec(r['aurc_improvement'])} [{dec(r['aurc_improvement_lo'])}, {dec(r['aurc_improvement_hi'])}]",
                          pct(r.get("SAA_narr", float("nan"))), pct(r.get(f"{REACH}_narr", float("nan")))])
     write_tabular(ctx.table("rev_heterogeneity_aurc.tex"), "@{}lrrrrr@{}",
-                  ["Generator / predictor", "AURC SAA", "AURC ReachML", r"$\Delta$AURC [95\% CI]", r"NARR SAA $.15$", r"NARR ReachML $.15$"], body,
+                  ["Generator / predictor", "AURC SAA", "AURC ReachML", r"$\Delta$AURC [95\% CI]", r"NARR SAA $0.15$", r"NARR ReachML $0.15$"], body,
                   midrules_after=[len(prim[prim.dimension == "generator"]) - 1],
                   notes="known-SCM macro; Delta = ReachML - SAA (positive favours SAA); CIs resample seeds within domain")
