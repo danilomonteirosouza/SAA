@@ -143,7 +143,9 @@ def _budget_figure(ctx: Ctx, base: pd.DataFrame) -> None:
                         marker=marker, ms=3.5, capsize=1.5, lw=1.2, color=COLORS.get(method, MUTED), label=method_label(method))
         ax.set_title("Primary SCM domains (6)" if scope == "Primary" else "Proxy domains (4)")
         ax.set_xlabel(r"Risk budget $\alpha$")
-        ax.set_xticks(list(ALPHAS)); ax.set_xticklabels([".05", ".075", ".10", ".15"])
+        # Leading zero as in the tables (alpha_label); the 0.075 tick has no label because four labels with a leading
+        # zero collide at this width (its points are still drawn at alpha = 0.075).
+        ax.set_xticks(list(ALPHAS)); ax.set_xticklabels(["" if a == 0.075 else alpha_label(a) for a in ALPHAS])
         ax.grid(axis="y")
     axes[0].set_ylabel("Macro test coverage (%)")
     handles, labels = axes[0].get_legend_handles_labels()
