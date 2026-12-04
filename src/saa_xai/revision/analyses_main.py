@@ -11,7 +11,7 @@ from ..calibration import brier_score, expected_calibration_error
 from ..inference import posthoc_families
 from ..metrics import risk_coverage_curve
 from .common import COLORS, MUTED, Ctx, cluster_bootstrap_macro, family_test_counts, macro_value, save_figure, setup_matplotlib
-from .data import ALPHAS, GENERATOR_LABEL, GENERATOR_SHORT, ORIGINAL_COMPARATORS, PRIMARY, method_label, scope_of
+from .data import ALPHAS, GENERATOR_LABEL, GENERATOR_SHORT, MODEL_LABEL, ORIGINAL_COMPARATORS, PRIMARY, domain_display, method_label, scope_of
 from .tables import alpha_label, dec, integer, pct, write_tabular
 
 REACH = "reachml_responsiveness_official"
@@ -277,7 +277,7 @@ def calibration_shift_keys(ctx: Ctx) -> None:
     domains = [d for d in PRIMARY if d in set(fit.dataset)] + sorted(d for d in set(fit.dataset) if d not in PRIMARY)
     for d in domains:
         f = fit[fit.dataset == d]; t = tc[tc.dataset == d]; a = auc[auc.dataset == d]
-        rows_cal.append([d.replace("_scm", "").replace("_binarized_real", "*").replace("_real", "*").replace("_", " "), dec(f.risk_cal_brier.mean()), dec(f.risk_cal_ece.mean()),
+        rows_cal.append([domain_display(d), dec(f.risk_cal_brier.mean()), dec(f.risk_cal_ece.mean()),
                          dec(t.brier_test.mean()), dec(t.ece_test.mean()), dec(a.roc_auc.mean())])
     for scope in ("Primary", "Proxy"):
         f = fit[fit.scope == scope]; t = tc[tc.dataset.map(scope_of) == scope]; a = auc[auc.dataset.map(scope_of) == scope]
@@ -352,9 +352,9 @@ def runtime(ctx: Ctx) -> None:
     agg = rt.groupby(["group", "model"]).agg(median_s=("seconds", "median"), total_h=("seconds", lambda s: s.sum() / 3600), cand=("n_candidates", "sum"), **{c: (c, "sum") for c in stage_cols}).reset_index()
     agg["ms_per_candidate"] = 1000 * agg.total_h * 3600 / agg.cand
     agg.to_csv(ctx.csv("runtime_summary.csv"), index=False)
-    body = [[("Primary SCM" if r.group == "Primary" else "Proxy"), r.model.replace("_", " "), f"{r.median_s:.1f}", f"{r.total_h:.1f}", f"{r.ms_per_candidate:.1f}"] for r in agg.itertuples()]
+    body = [[("Primary SCM" if r.group == "Primary" else "Proxy"), MODEL_LABEL.get(r.model, r.model), f"{r.median_s:,.1f}", f"{r.total_h:,.1f}", f"{r.ms_per_candidate:,.1f}"] for r in agg.itertuples()]
     write_tabular(ctx.table("rev_runtime.tex"), "llrrr", ["Domains", "Predictor", "Median s/block", "Total h", "ms/cand."], body,
-                  notes="sequential block wall-clock; candidates = generated recourses in the four non-training roles")
+                  notes="sequential block wall-clock; candidates = generated recourses in the four roles other than predictor training")
 
 
 def heterogeneity(ctx: Ctx) -> None:
@@ -485,7 +485,7 @@ def _aurc_distribution_figure(ctx: Ctx, base: pd.DataFrame) -> None:
             for patch in bp["boxes"]:
                 patch.set_facecolor(COLORS[m]); patch.set_edgecolor(COLORS[m])
     ax.set_yticks(range(len(domains)))
-    ax.set_yticklabels([d.replace("_scm", "").replace("_binarized_real", "*").replace("_real", "*").replace("_", " ") for d in domains])
+    ax.set_yticklabels([domain_display(d) for d in domains])
     ax.axhline(len(PRIMARY) - 0.5, color=MUTED, lw=0.6, ls="--")
     ax.invert_yaxis(); ax.grid(axis="x")
     ax.set_xlabel("AURC per seed (lower is better)")
@@ -675,11 +675,11 @@ def heterogeneity_aurc(ctx: Ctx) -> None:
     for dim in ("generator", "model"):
         sub = prim[prim.dimension == dim]
         for _, r in sub.iterrows():
-            label = GENERATOR_LABEL.get(r["level"], r["level"]) if dim == "generator" else str(r["level"]).replace("_", " ")
+            label = GENERATOR_LABEL.get(r["level"], r["level"]) if dim == "generator" else MODEL_LABEL.get(str(r["level"]), str(r["level"]))
             body.append([label, dec(r.get("SAA_aurc", float("nan"))), dec(r.get(f"{REACH}_aurc", float("nan"))),
                          f"{dec(r['aurc_improvement'])} [{dec(r['aurc_improvement_lo'])}, {dec(r['aurc_improvement_hi'])}]",
                          pct(r.get("SAA_narr", float("nan"))), pct(r.get(f"{REACH}_narr", float("nan")))])
     write_tabular(ctx.table("rev_heterogeneity_aurc.tex"), "@{}lrrrrr@{}",
-                  ["Generator / predictor", "AURC SAA", "AURC ReachML", r"$\Delta$AURC [95\% CI]", r"NARR SAA $0.15$", r"NARR ReachML $0.15$"], body,
+                  ["Generator / predictor", "AURC SAA-XAI", "AURC ReachML", r"$\Delta$AURC [95\% CI]", r"NARR SAA-XAI $0.15$", r"NARR ReachML $0.15$"], body,
                   midrules_after=[len(prim[prim.dimension == "generator"]) - 1],
                   notes="known-SCM macro; Delta = ReachML - SAA (positive favours SAA); CIs resample seeds within domain")

@@ -83,7 +83,7 @@ def reachml_aggregation(ctx: Ctx) -> bool:
         keys.add(f"ResAurcReachAgg{AGG_NAME[r.aggregation]}", r.aurc, "dec4")
         keys.add(f"ResCovReachAgg{AGG_NAME[r.aggregation]}AlphaFifteen", r.cov15, "pct3")
     keys.add("ResReachAggAurcRange", float(t.aurc.max() - t.aurc.min()), "dec4")
-    # Stratification by the number of directly changed features (R1.6).
+    # Stratification by the number of directly acted features (R1.6).
     resp = ctx.run.read("reachml_responsiveness.csv", usecols=["dataset", "model", "seed", "split", "generator", "instance_id", "n_changed"])
     sc = ctx.scores()
     test = sc[sc.split == "test"].merge(resp, on=["dataset", "model", "seed", "split", "generator", "instance_id"], how="left")
@@ -115,7 +115,7 @@ def reachml_aggregation(ctx: Ctx) -> bool:
             continue
         body.append([stratum, pct(share.get(stratum, 0.0)), pct(macro_value(g, "failure_rate"))] + [dec(macro_value(g, f"aurc_{a}")) for a in ("max", "mean", "min", "noisyor")] + [dec(macro_value(g, "aurc_SAA"))])
     write_tabular(ctx.table("rev_reachml_by_nfeatures.tex"), "lrrrrrrr", ["$|C|$", "\\% cand.", "Fail.", "max", "mean", "min", "noisy-or", "SAA-XAI"], body,
-                  notes="known-SCM test candidates stratified by number of directly changed features; AURC within stratum, macro")
+                  notes="known-SCM test candidates stratified by number of directly acted features; AURC within stratum, macro")
     body = [[agg if agg != "noisyor" else "noisy-or", dec(r.aurc), pct(r.cov15), dec(r.sup_aurc), pct(r.sup_cov15)] for agg, r in zip(AGG, t.itertuples())]
     write_tabular(ctx.table("rev_reachml_aggregation.tex"), "lrrrr", ["Aggregation", "AURC", r"Cov.\ $0.15$", "Sup.\\ AURC", r"Sup.\ cov.\ $0.15$"], body,
                   notes="score = 1 - agg(r_j : j in changed features); 1 if none; known-SCM macro")
@@ -155,7 +155,7 @@ def gatecal_scaling(ctx: Ctx, scaling_root: Path) -> bool:
     for a in ALPHAS:
         for cap in sorted(t.gate_cal_cap.unique()):
             body.append([alpha_label(a), integer(cap), pct(v("SAA", cap, a)), pct(v(REACH, cap, a)), pct(v(f"sup__{REACH}", cap, a)), pct(v("SAA", cap, a, "narr"))])
-    write_tabular(ctx.table("rev_gatecal_scaling.tex"), "lrrrrr", [r"$\alpha$", "Gate-cal.\\ instances", "SAA-XAI", "ReachML-based", "Sup.\\ ReachML-based", "SAA-XAI NARR"], body,
+    write_tabular(ctx.table("rev_gatecal_scaling.tex"), "lrrrrr", [r"$\alpha$", "Gate-cal.\\ instances", "SAA-XAI", "ReachML-based resp.", "Sup.: ReachML-based resp.", "SAA-XAI NARR"], body,
                   notes="exploratory; known-SCM macro test coverage (%); only the gate-cal cap varies (nested prefixes of one gate-cal pool)")
     plt = setup_matplotlib()
     fig, axes = plt.subplots(1, 2, figsize=(3.36, 1.9), sharey=False, layout="constrained")
@@ -177,6 +177,7 @@ def gatecal_scaling(ctx: Ctx, scaling_root: Path) -> bool:
     axes[0].set_ylabel("Macro test coverage (%)")
     fig.supxlabel("Gate-calibration instances per generator", fontsize=7.5)
     h, l = axes[0].get_legend_handles_labels()
+    h, l = [h[i] for i in (0, 2, 1)], [l[i] for i in (0, 2, 1)]  # column-wise fill: row 1 SAA-XAI | ReachML, row 2 Sup.
     fig.legend(h, l, loc="outside upper center", ncol=2)
     save_figure(fig, ctx.figure("rev_gatecal_scaling.pdf"))
     plt.close(fig)

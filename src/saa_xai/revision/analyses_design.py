@@ -514,8 +514,8 @@ def iid(ctx: Ctx) -> None:
     keys.add("ResFailIccInstance", icc, "dec4")
     ctx.save_keys(keys)
     sb = pd.DataFrame(boot)
-    body = [["Max duplicated factual vectors in a gate-cal family", integer(dup.duplicate_vectors.max()), integer(dup[~dup.dataset.isin(PRIMARY)].duplicate_vectors.max())],
-            ["Duplicated instance identifiers", integer(dup.duplicate_ids.sum()), "--"],
+    body = [["Max duplicated factual vectors in a gate-calibration family", integer(dup[dup.dataset.isin(PRIMARY)].duplicate_vectors.max()), integer(dup[~dup.dataset.isin(PRIMARY)].duplicate_vectors.max())],
+            ["Duplicated instance identifiers", integer(dup[dup.dataset.isin(PRIMARY)].duplicate_ids.sum()), "--"],
             [r"Cov.\ $0.15$, Clopper--Pearson (\%)", pct(macro_value(s15, "coverage")), pct(macro_value(base[(base.method == "SAA") & np.isclose(base.alpha, .15) & ~base.dataset.isin(PRIMARY)], "coverage"))],
             [r"Cov.\ $0.15$, finite-population hypergeometric (\%)", pct(macro_value(hg[hg.dataset.isin(PRIMARY) & np.isclose(hg.alpha, .15)], "coverage")), pct(macro_value(hg[~hg.dataset.isin(PRIMARY) & np.isclose(hg.alpha, .15)], "coverage"))],
             [r"Released families with NARR$_{\mathrm{test}}>\alpha$ (\%)", pct(p15.viol_alpha.iloc[0]) if len(p15) else "--", "--"],

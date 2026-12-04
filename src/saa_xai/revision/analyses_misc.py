@@ -138,7 +138,7 @@ def _label_mechanism(d, X: np.ndarray) -> str:
         raise AssertionError(f"label mechanism of {d.name} does not reproduce domains.py")
     names = ["\\mathrm{" + n.replace("_", chr(92) + "_") + "}" for n in d.feature_names]
     beta = ", ".join(f"{v:.2f}" for v in d.target_weights)
-    return f"{d.target_kind}; $\\beta=({beta})$, $\\beta_0={d.target_bias:.2f}$; $g_d={g_tex.format(*names)}$"
+    return f"{d.target_kind}; $\\beta=({beta})$, $\\beta_0={d.target_bias:.2f}$; \\newline $g_d={g_tex.format(*names)}$"
 
 
 def protocol_tables(ctx: Ctx, config_path: Path | None = None) -> None:
@@ -178,8 +178,8 @@ def protocol_tables(ctx: Ctx, config_path: Path | None = None) -> None:
     bs = exp.get("baseline_settings", {})
     hyp = [["Predictors", "logistic regression: lbfgs, max\\_iter 3,000; random forest: 160 trees, n\\_jobs 1; histogram gradient boosting: sklearn defaults; all with random\\_state = seed"],
            ["Risk model", "standardized 6 signals; logistic regression, $C=1$ ($\\ell_2$), max\\_iter 3,000; label = protocol failure $1-Y_A$"],
-           ["Calibration", "Platt scaling on the logit of the raw risk, fitted on risk-cal (all generators pooled)"],
-           ["Threshold family", f"{exp.get('threshold_grid_points', 5)} risk-cal quantiles of the generator's own scores + release-all ($m\\le{int(exp.get('threshold_grid_points', 5)) + 1}$, duplicates removed)"],
+           ["Calibration", "Platt scaling on the logit of the raw risk, fitted on the risk-calibration role (all generators pooled)"],
+           ["Threshold family", f"{exp.get('threshold_grid_points', 5)} risk-calibration quantiles of the generator's own scores + release-all ($m\\le{int(exp.get('threshold_grid_points', 5)) + 1}$, duplicates removed)"],
            ["Certificate", f"one-sided Clopper--Pearson, Bonferroni $\\delta/m$, $\\delta={exp.get('confidence_delta', 0.05)}$, min accepted {exp.get('min_gate_accept', 20)}; largest-coverage certified threshold"],
            ["Protocol label", f"{exp.get('oracle_samples', 128)} executions; $\\widehat s\\ge{float(exp.get('oracle_success_threshold', 0.8)):.2f}$, $\\widehat v\\ge0.95$, admissible ($L$), within budget ($B$)"],
            ["Evidence", f"IR with {exp.get('robustness_samples', 32)} executions; plausibility $k={exp.get('plausibility_neighbors', 15)}$"],
@@ -195,32 +195,32 @@ def protocol_tables(ctx: Ctx, config_path: Path | None = None) -> None:
     # Crosswalk (R1.13): every table/figure of the article and supplement -> generating code -> input.
     # Crosswalk (R1.13): numbers follow the float order of the article and of the supplement.
     rows = [
-        (r"Tables 1 and 4, Figs.~1 and 2; Table S1", "static / conceptual (literature review, TikZ); no code", "none"),
+        (r"Tables~1 and 4, Figs.~1 and 2; Table~S1", "static / conceptual (literature review, TikZ); no code", "none"),
         ("Fig.~3 (protocol diagram, TikZ)", "static / conceptual; mirrors pipeline.py", "none"),
-        (r"Table 2 (94/62/46/30 and $U$; typed in the article)", r"closed form: protocol.py minimum\_zero\_failure\_upper\_bound; analyses\_design.py zero\_failure\_n", r"none (no data)"),
-        (r"Table 3 = rev\_worked\_example", r"analyses\_misc.py: worked\_example", r"evidence + labels (credit, logistic, seed 1)"),
-        ("Table 5", "static: settings of configs/full.yaml", "configs/full.yaml"),
-        (r"Table 6 = rev\_generator\_feasibility; Table S2 = rev\_zero\_failure\_grid (closed form)", r"analyses\_design.py: design", r"actionability\_labels.csv (Table S2: none)"),
-        (r"Table 7, Tables S11--S12 = rev\_main\_primary, rev\_main\_proxy; Fig.~5 = rev\_budget\_coverage", r"analyses\_main.py: main\_results", r"baseline\_results.csv, actionability\_labels.csv"),
-        (r"Fig.~4 = rev\_risk\_coverage\_primary; Fig.~S1 = rev\_risk\_coverage\_proxy; Table S16 = rev\_matched", r"analyses\_main.py: matched\_coverage", r"candidate\_scores.csv, labels, baseline\_results.csv"),
-        (r"Table 8, Table S14 = rev\_supervised", r"analyses\_v040.py: supervised", r"baseline\_results.csv"),
-        (r"Table 9, Table S15 = rev\_stats", r"inference.py; analyses\_main.py: statistics\_keys", r"baseline\_results.csv, statistical\_tests*.csv"),
-        (r"Table 10 = rev\_stage\_decomposition", r"analyses\_design.py: stage\_decomposition", r"evidence + labels + scores"),
-        (r"Table 11 = rev\_overlap; Table S17 = rev\_joint\_ablation", r"analyses\_design.py: overlap", r"evidence + labels; ablation\_results.csv"),
-        (r"Fig.~6, Table S26 = rev\_gatecal\_scaling", r"analyses\_v040.py: gatecal\_scaling", r"gatecal\_scaling\_results.csv (gate-calibration run)"),
-        (r"Tables 12--15, Tables S4, S5, S7, S10 = rev\_scm\_equations, rev\_constraints, rev\_hyperparameters, rev\_crosswalk; Table S6 = rev\_proxy\_protocol",
+        (r"Table~2 (94/62/46/30 and $U$; typed in the article)", r"closed form: protocol.py minimum\_zero\_failure\_upper\_bound; analyses\_design.py zero\_failure\_n", r"none (no data)"),
+        (r"Table~3 = rev\_worked\_example", r"analyses\_misc.py: worked\_example", r"evidence + labels (credit, logistic, seed 1)"),
+        ("Table~5", "static: settings of configs/full.yaml", "configs/full.yaml"),
+        (r"Table~6 = rev\_generator\_feasibility; Table~S2 = rev\_zero\_failure\_grid (closed form)", r"analyses\_design.py: design", r"actionability\_labels.csv (Table~S2: none)"),
+        (r"Table~7, Tables~S11--S12 = rev\_main\_primary, rev\_main\_proxy; Fig.~5 = rev\_budget\_coverage", r"analyses\_main.py: main\_results", r"baseline\_results.csv, actionability\_labels.csv"),
+        (r"Fig.~4 = rev\_risk\_coverage\_primary; Fig.~S1 = rev\_risk\_coverage\_proxy; Table~S16 = rev\_matched", r"analyses\_main.py: matched\_coverage", r"candidate\_scores.csv, labels, baseline\_results.csv"),
+        (r"Table~8, Table~S14 = rev\_supervised", r"analyses\_v040.py: supervised", r"baseline\_results.csv"),
+        (r"Table~9, Table~S15 = rev\_stats", r"inference.py; analyses\_main.py: statistics\_keys", r"baseline\_results.csv, statistical\_tests*.csv"),
+        (r"Table~10 = rev\_stage\_decomposition", r"analyses\_design.py: stage\_decomposition", r"evidence + labels + scores"),
+        (r"Table~11 = rev\_overlap; Table~S17 = rev\_joint\_ablation", r"analyses\_design.py: overlap", r"evidence + labels; ablation\_results.csv"),
+        (r"Fig.~6, Table~S26 = rev\_gatecal\_scaling", r"analyses\_v040.py: gatecal\_scaling", r"gatecal\_scaling\_results.csv (gate-calibration run)"),
+        (r"Tables~12--15, Tables~S4, S5, S7, S10 = rev\_scm\_equations, rev\_constraints, rev\_hyperparameters, rev\_crosswalk; Table~S6 = rev\_proxy\_protocol",
          r"analyses\_misc.py: protocol\_tables", r"domains.py, configs/full.yaml (code, no results)"),
-        (r"Table S19 = rev\_shift; Table S20 = rev\_calibration", r"analyses\_main.py: calibration\_shift\_keys", r"risk\_predictions.csv, candidate\_scores.csv, shift\_results.csv, baseline\_results.csv"),
-        (r"Table S13 = rev\_ci; Figs.~S2--S3 = rev\_heterogeneity\_generator, rev\_distribution\_aurc", r"analyses\_main.py: heterogeneity", r"baseline\_results.csv"),
-        (r"Table S29 = rev\_heterogeneity\_aurc", r"analyses\_main.py: heterogeneity\_aurc", r"baseline\_results.csv"),
-        (r"Table S18 = rev\_logo", r"cross\_generator.py; analyses\_main.py: logo", r"cross\_generator\_results.csv, baseline\_results.csv"),
-        (r"Table S21 = rev\_runtime", r"analyses\_main.py: runtime", r"runtime\_metrics.csv, actionability\_labels.csv"),
-        (r"Table S22 = rev\_label\_stability", r"analyses\_design.py: label\_stability", r"labels + SAA scores"),
-        (r"Tables S24, S25, S30 = rev\_sens\_oracle, rev\_sens\_cert, rev\_sens\_family\_size", r"analyses\_design.py: sensitivity, family\_size\_sensitivity", r"evidence + labels + scores"),
-        (r"Tables S3, S28 = rev\_iid, rev\_dependence", r"analyses\_design.py: iid, dependence", r"candidate\_recourses.csv, labels, scores, baseline"),
-        (r"Tables S8, S9 = rev\_reachml\_aggregation, rev\_reachml\_by\_nfeatures", r"analyses\_v040.py: reachml\_aggregation", r"reachml\_responsiveness.csv, candidate\_scores.csv, baseline\_results.csv"),
-        (r"Table S23 = rev\_mc\_stability (Monte Carlo run)", r"mc\_study.py; analyses\_v040.py: mc\_stability", r"mc\_agreement.csv, mc\_certification.csv"),
-        (r"Table S27 = rev\_patch\_prepost", r"analyses\_misc.py: patch\_prepost, patch\_branch\_check", r"results/full (archived) vs.\ results/full\_v040"),
+        (r"Table~S19 = rev\_shift; Table~S20 = rev\_calibration", r"analyses\_main.py: calibration\_shift\_keys", r"risk\_predictions.csv, evidence + labels + scores, shift\_results.csv, baseline\_results.csv"),
+        (r"Table~S13 = rev\_ci; Figs.~S2--S3 = rev\_heterogeneity\_generator, rev\_distribution\_aurc", r"analyses\_main.py: heterogeneity", r"baseline\_results.csv, labels"),
+        (r"Table~S29 = rev\_heterogeneity\_aurc", r"analyses\_main.py: heterogeneity\_aurc", r"baseline\_results.csv"),
+        (r"Table~S18 = rev\_logo", r"cross\_generator.py; analyses\_main.py: logo", r"cross\_generator\_results.csv, baseline\_results.csv"),
+        (r"Table~S21 = rev\_runtime", r"analyses\_main.py: runtime", r"runtime\_metrics.csv, actionability\_labels.csv"),
+        (r"Table~S22 = rev\_label\_stability", r"analyses\_design.py: label\_stability", r"labels + SAA scores"),
+        (r"Tables~S24, S25, S30 = rev\_sens\_oracle, rev\_sens\_cert, rev\_sens\_family\_size", r"analyses\_design.py: sensitivity, family\_size\_sensitivity", r"evidence + labels + scores"),
+        (r"Tables~S3, S28 = rev\_iid, rev\_dependence", r"analyses\_design.py: iid, dependence", r"candidates, labels, scores, baseline\_results.csv"),
+        (r"Tables~S8, S9 = rev\_reachml\_aggregation, rev\_reachml\_by\_nfeatures", r"analyses\_v040.py: reachml\_aggregation", r"reachml\_responsiveness.csv, candidate\_scores.csv, baseline\_results.csv"),
+        (r"Table~S23 = rev\_mc\_stability (Monte Carlo run)", r"mc\_study.py; analyses\_v040.py: mc\_stability", r"mc\_agreement.csv, mc\_certification.csv"),
+        (r"Table~S27 = rev\_patch\_prepost", r"analyses\_misc.py: patch\_prepost, patch\_branch\_check", r"results/full (archived) vs.\ results/full\_v040"),
         (r"every number in the text = generated/values.tex", r"scripts/build\_paper\_artifacts.py", r"analysis folder: keys/, tables/, figures/"),
     ]
     cross = [[a_, b_, c_] for a_, b_, c_ in rows]

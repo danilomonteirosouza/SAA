@@ -43,6 +43,15 @@ ORIGINAL_COMPARATORS = (
 )
 
 
+MODEL_LABEL = {"logistic": "Logistic regression", "random_forest": "Random forest", "hist_gb": "Histogram gradient boosting"}
+
+
+def domain_display(name: str) -> str:
+    """Display name of a domain: "credit_scm" -> "Credit", "breast_cancer_binarized_real" -> "Breast Cancer*" (* = proxy)."""
+    s = name.replace("_scm", "").replace("_binarized_real", "*").replace("_real", "*").replace("_", " ")
+    return " ".join(w[:1].upper() + w[1:] for w in s.split(" "))
+
+
 def method_label(name: str) -> str:
     if name in METHOD_LABEL:
         return METHOD_LABEL[name]
