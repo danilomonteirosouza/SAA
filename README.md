@@ -119,7 +119,7 @@ A completed run writes `csv/`, `figures/`, `tables/`, `logs/`, `checkpoints/`, a
 
 ## Code Ocean
 
-Capsule <https://codeocean.com/capsule/6275919>: version 1 (DOI 10.24433/CO.1847631.v1) archives the v0.3.4 code of the original submission; version 2 archives this v0.4.0 code. `FILE_MANIFEST.sha256` and `RELEASE_VALIDATION.json` describe the release archived in version 2 (commit `1523a82`) and were not regenerated: later commits did not change the experiment code (they changed the reporting scripts in `src/saa_xai/revision` and `scripts/build_paper_artifacts.py`, their tests, and this README).
+Capsule <https://codeocean.com/capsule/6275919>: version 1 (DOI 10.24433/CO.1847631.v1) archives the v0.3.4 code of the original submission; version 2 archives this v0.4.0 code. `FILE_MANIFEST.sha256` and `RELEASE_VALIDATION.json` describe the release archived in version 2 (commit `1523a82`) and were not regenerated: later commits did not change the experiment code (they changed the reporting scripts in `src/saa_xai/revision` and `scripts/build_paper_artifacts.py`, their tests, this README, and IDE settings (`.idea`)).
 
 The capsule's Reproducible Run (`code_ocean/run.sh` → `code_ocean/run_demo.sh`) is the **minimal end-to-end DEMO of the v0.4.0 revision protocol**: `python scripts/run_revision.py --profile demo --output-dir /results/saa_demo_v040` (CPU, a few minutes). It runs every stage of the FULL at toy scale (main run, gate-cal scaling, Monte Carlo study, analyses, paper artifacts); success is `"verdict": "SUCCESS"` in `/results/saa_demo_v040/RUN_STATUS.json`. It verifies installation and the workflow and is not publication evidence.
 
